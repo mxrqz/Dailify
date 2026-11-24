@@ -24,6 +24,12 @@ ALLOWED_ORIGIN = "https://mewki.mxrqz.com,https://dailify.mxrqz.com"
 name = "EMAIL"
 allowed_sender_addresses = ["entrar@mewki.mxrqz.com"]
 
+# Profile photos (routes/profile.ts): R2, because D1 rows cap at 2 MB and the API serves them
+# publicly with a long cache. Locally miniflare emulates it.
+[[r2_buckets]]
+binding = "AVATARS"
+bucket_name = "mewki-avatars"
+
 # Varredura dos alertas vencidos (src/alerts.ts). 5 min é a granularidade do lembrete: mais curto
 # gasta invocação à toa, mais longo faz o "avise 10 min antes" chegar visivelmente atrasado.
 [triggers]

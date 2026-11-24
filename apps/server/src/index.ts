@@ -15,6 +15,7 @@ import integrations from "./routes/integrations";
 import mew from "./routes/mew";
 import reminders from "./routes/reminders";
 import mcp from "./routes/mcp";
+import profile from "./routes/profile";
 import { dispatchAlerts } from "./alerts";
 import { EMAIL_COOLDOWN_MS } from "./auth-options";
 import { sweepMagicLinks } from "./db/user";
@@ -56,6 +57,7 @@ export interface Env {
   GITHUB_CLIENT_SECRET: string;
   // Cifra os tokens de integração em repouso (integrations/crypto.ts): base64 de 32 bytes.
   TOKEN_KEY_V1: string;
+  AVATARS: R2Bucket; // profile photos, served by GET /profile/photo (routes/profile.ts)
 }
 
 /** Every app and sub-app; `requireAuth` sets `userId`, `sessionId` and `plan`. */
@@ -121,6 +123,8 @@ for (const path of [
   "/passkey/verify-registration",
 ])
   app.use(`/auth${path}`, requireAuth, requireRecentMfa);
+// The profile form's live check: signed in only, so nobody walks the username list anonymously.
+app.use("/auth/is-username-available", requireAuth, rateLimit("API_LIMITER"));
 // Open client registration for MCP clients: it writes a row per call.
 app.use("/auth/oauth2/register", rateLimit("AUTH_LIMITER"));
 app.on(["GET", "POST"], "/auth/*", (c) => auth.handler(c.req.raw));
@@ -138,6 +142,7 @@ app.route("/", integrations);
 app.route("/mew", mew);
 app.route("/reminders", reminders);
 app.route("/security", security);
+app.route("/profile", profile);
 
 app.notFound((c) => fail(c, 404, "Not found"));
 app.onError((err, c) => {

@@ -402,11 +402,22 @@ describe("GitHub send (create an issue)", () => {
     expect(callsTo(`${API}/issues`)).toHaveLength(0);
   });
 
-  it("assigned to the user's login, it imports the issue as a task at once", async () => {
-    routes[`${API}/issues`] = () => Response.json([created]);
-    await github.send?.(env, userId, "acme/app", { ...draft, assign: true });
+  it("assigned to the user's login, it answers assigned and imports the issue at once", async () => {
+    const mine = { ...created, assignees: [{ login: "octo" }] };
+    routes[CREATE] = () => Response.json(mine, { status: 201 });
+    routes[`${API}/issues`] = () => Response.json([mine]);
+    const sent = await github.send?.(env, userId, "acme/app", { ...draft, assign: true });
     expect(JSON.parse(callsTo(CREATE)[0].body).assignees).toEqual(["octo"]);
+    expect(sent).toMatchObject({ assigned: true });
     expect((await tasksOf()).map((g) => g.ref)).toEqual(["acme/app#3"]);
+  });
+
+  it("an assignee GitHub dropped (no push access) answers assigned false and imports nothing", async () => {
+    routes[CREATE] = () => Response.json({ ...created, assignees: [] }, { status: 201 });
+    const sent = await github.send?.(env, userId, "acme/app", { ...draft, assign: true });
+    expect(JSON.parse(callsTo(CREATE)[0].body).assignees).toEqual(["octo"]);
+    expect(sent).toEqual({ url: created.html_url, ref: "acme/app#3", assigned: false });
+    expect(callsTo(`${API}/issues`)).toHaveLength(0);
   });
 
   it("a 422 on labels retries once without them", async () => {

@@ -1,4 +1,4 @@
-import type { ProviderId, QuotaKey, UnsureCode } from "@dailify/shared";
+import type { ProviderId, QuotaKey, UnsureCode, UsernameProblem } from "@dailify/shared";
 
 import type { ReminderOffset } from "@/functions/task-options";
 
@@ -318,6 +318,29 @@ export const copy = {
     deleteConfirmPrompt: "Digite {email} para confirmar",
     deleteConfirmCta: "Excluir permanentemente",
     deleteAccountError: "Não foi possível excluir a conta",
+    username: "Nome de usuário",
+    usernameValue: "@{username}",
+    usernameSet: "Definir",
+    usernameTitle: "Nome de usuário",
+    usernameDescription: "Seu @ na Mewki. Dá pra trocar quando quiser.",
+    usernameHint: "De 3 a 30 caracteres: letras minúsculas, números, _ e .",
+    usernameChecking: "Verificando…",
+    usernameAvailable: "Disponível",
+    usernameTaken: "Indisponível",
+    usernameProblem: {
+      short: "Use pelo menos 3 caracteres",
+      long: "Use no máximo 30 caracteres",
+      invalid: "Só letras minúsculas, números, _ e .",
+      reserved: "Indisponível",
+    } satisfies Record<UsernameProblem, string>,
+    usernameError: "Não foi possível salvar o nome de usuário",
+    photoChange: "Alterar foto",
+    photoTitle: "Foto do perfil",
+    photoChoose: "Escolher foto",
+    photoRemove: "Remover foto",
+    photoUploading: "Enviando foto",
+    photoError: "Não foi possível salvar a foto",
+    photoRemoveError: "Não foi possível remover a foto",
   },
 
   integrations: {

@@ -328,7 +328,7 @@ describe("MewChat", () => {
     };
     api.mewChat.mockResolvedValue({ reply: issue });
     api.sendMewAction.mockResolvedValue({
-      sent: { url: "https://github.com/acme/app/issues/3", ref: "acme/app#3" },
+      sent: { url: "https://github.com/acme/app/issues/3", ref: "acme/app#3", assigned: true },
     });
     const { chat } = mount();
     say("abre uma issue");

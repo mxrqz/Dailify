@@ -91,6 +91,19 @@ describe("auth.api.deleteUser", () => {
     ).toEqual({ n: 0 });
   });
 
+  it("deletes the user's profile photos and no one else's", async () => {
+    stripeMock.subscriptions.search.mockResolvedValue({ data: [] });
+    const { id, headers } = await signedIn("photo@test.local");
+    await env.AVATARS.put(`avatars/${id}/a.jpg`, "x");
+    await env.AVATARS.put(`avatars/${id}/b.jpg`, "y");
+    await env.AVATARS.put("avatars/other/c.jpg", "z");
+
+    await auth.api.deleteUser({ body: {}, headers });
+
+    expect((await env.AVATARS.list({ prefix: `avatars/${id}/` })).objects).toEqual([]);
+    expect(await env.AVATARS.head("avatars/other/c.jpg")).not.toBeNull();
+  });
+
   it("apaga os dados mesmo se o cancelamento falhar", async () => {
     stripeMock.subscriptions.search.mockRejectedValue(new Error("stripe down"));
     const { id, headers } = await signedIn("unlucky@test.local");

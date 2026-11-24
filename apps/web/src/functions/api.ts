@@ -18,6 +18,7 @@ import type {
   UserSettings,
   IntegrationLink,
   IntegrationStatus,
+  ProfilePhoto,
   ProviderId,
   ReminderToken,
   SetPasswordBody,
@@ -290,6 +291,22 @@ export async function createTaskVoice(
     body: formData,
   });
   return { tasks: data?.tasks ?? [], response: data?.response, error };
+}
+
+/** The new `user.image`; the session still holds the old one until it is refetched. */
+export async function uploadProfilePhoto(
+  form: FormData,
+): Promise<{ image?: string; error?: ApiError }> {
+  const { data, error } = await request<ProfilePhoto>("/profile/photo", {
+    method: "POST",
+    body: form,
+  });
+  return { image: data?.image, error };
+}
+
+export async function removeProfilePhoto(): Promise<{ error?: ApiError }> {
+  const { error } = await request("/profile/photo", { method: "DELETE" });
+  return { error };
 }
 
 export async function getPushKey(): Promise<string | null> {

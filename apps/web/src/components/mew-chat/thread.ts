@@ -11,7 +11,7 @@ export type ConfirmBlock = Extract<MewBlock, { kind: "confirm" }> & { step: Step
 export type PermissionBlock = Extract<MewBlock, { kind: "permission" }> & { step: Step };
 /**
  * `text`, `subject` and `assign` are the draft as the person edited it; `done` = sent, `sending`
- * while the request is out, then `url`/`ref` of what it made. `failed`: the last try didn't go.
+ * while the request is out, then `url`/`ref`/`assigned` of what it made. `failed`: the last try didn't go.
  */
 export type SendBlock = Extract<MewBlock, { kind: "send" }> & {
   step: Step;
@@ -55,6 +55,8 @@ export type ChatAction =
   | { type: "deliver"; block: string }
   | ({ type: "sent"; block: string } & MewSent)
   | { type: "unsent"; block: string }
+  /** An items row turned into a task: items blocks have no id, so the message and its index. */
+  | { type: "added"; message: string; index: number; url: string }
   /** Rollback when the writes behind a confirm or undo failed. */
   | { type: "settle"; block: string; step: Step }
   | { type: "clear" };
@@ -148,6 +150,7 @@ export function chatReducer(messages: Message[], action: ChatAction): Message[] 
         sending: false,
         ...(action.url && { url: action.url }),
         ...(action.ref && { ref: action.ref }),
+        ...(action.assigned !== undefined && { assigned: action.assigned }),
       }));
     case "unsent":
       return mapSend(messages, action.block, (b) => ({
@@ -156,6 +159,24 @@ export function chatReducer(messages: Message[], action: ChatAction): Message[] 
         sending: false,
         failed: true,
       }));
+    case "added":
+      return messages.map((m) =>
+        m.id === action.message && m.from === "mew"
+          ? {
+              ...m,
+              blocks: m.blocks.map((b, i) =>
+                i === action.index && b.kind === "items"
+                  ? {
+                      ...b,
+                      items: b.items.map((x) =>
+                        x.url === action.url ? { ...x, linked: true } : x,
+                      ),
+                    }
+                  : b,
+              ),
+            }
+          : m,
+      );
     case "wait":
       return [
         ...messages,

@@ -4,6 +4,7 @@ import {
   inferAdditionalFields,
   magicLinkClient,
   twoFactorClient,
+  usernameClient,
 } from "better-auth/client/plugins";
 import { oauthProviderClient } from "@better-auth/oauth-provider/client";
 import { passkeyClient } from "@better-auth/passkey/client";
@@ -55,6 +56,7 @@ export const authClient = createAuthClient({
     // resume an MCP client's OAuth flow.
     oauthProviderClient(),
     passkeyClient(),
+    usernameClient(),
     inferAdditionalFields({ user: { plan: { type: "string", required: false } } }),
     bearerRotation,
   ],

@@ -145,6 +145,8 @@ export interface MewSent {
   url?: string;
   /** GitHub: "owner/repo#12". */
   ref?: string;
+  /** GitHub, asked to assign: whether the user really is an assignee (it drops one without access). */
+  assigned?: boolean;
 }
 
 export type MewActionStatus = "proposed" | "done" | "cancelled" | "undone";

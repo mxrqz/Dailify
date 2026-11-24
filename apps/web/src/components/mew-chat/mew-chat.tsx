@@ -228,7 +228,7 @@ export function MewChat({
     if (sent) {
       dispatch({ type: "sent", block: block.id, ...sent });
       // The server imported the issue assigned to the user: bring it into the agenda.
-      if (block.provider === "github" && block.assign) void pullTasks();
+      if (sent.assigned) void pullTasks();
       return;
     }
     dispatch({ type: "unsent", block: block.id });

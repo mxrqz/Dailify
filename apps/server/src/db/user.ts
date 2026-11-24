@@ -45,6 +45,18 @@ export async function updateUserRole(
     .run();
 }
 
+/** `null` clears it, a Google avatar included. */
+export async function setUserImage(
+  db: D1Database,
+  userId: string,
+  image: string | null,
+): Promise<void> {
+  await db
+    .prepare(`UPDATE "user" SET image=?, updatedAt=? WHERE id=?`)
+    .bind(image, new Date().toISOString(), userId)
+    .run();
+}
+
 /** This session just passed a second factor (sign-in or step-up); the row cascades with it. */
 export async function markMfa(db: D1Database, sessionId: string, now: number): Promise<void> {
   await db
