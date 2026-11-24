@@ -52,18 +52,118 @@ export async function saveSyncState(
     .run();
 }
 
-/** As conexões que o cron varre: as ativas que esperam há mais tempo. */
+/**
+ * As conexões que o cron varre: as ativas que esperam há mais tempo. One with a live watch channel
+ * that synced within `pushedGap` is skipped: its pushes keep it fresh.
+ */
 export async function listOldestSyncs(
   db: D1Database,
   limit: number,
+  now: number,
   provider: ProviderId = P,
+  pushedGap = 0,
 ): Promise<string[]> {
   const { results } = await db
     .prepare(
-      `SELECT user_id FROM integration_connections WHERE provider=? AND status='active'
-       ORDER BY COALESCE(synced_at,0) LIMIT ?`,
+      `SELECT user_id FROM integration_connections WHERE provider=?1 AND status='active'
+         AND NOT (channel_id IS NOT NULL AND COALESCE(channel_expires_at,0)>?2
+           AND COALESCE(synced_at,0)>?2-?3)
+       ORDER BY COALESCE(synced_at,0) LIMIT ?4`,
     )
-    .bind(provider, limit)
+    .bind(provider, now, pushedGap, limit)
+    .all<{ user_id: string }>();
+  return results.map((r) => r.user_id);
+}
+
+export interface Channel {
+  id: string;
+  resourceId: string;
+  /** SHA-256 (base64url) of the channel token. */
+  tokenHash: string;
+  expiresAt: number;
+}
+
+/** A new watch channel; `renewAt` is when the cron replaces it. */
+export async function saveChannel(
+  db: D1Database,
+  userId: string,
+  ch: Channel,
+  renewAt: number,
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE integration_connections SET channel_id=?, channel_resource=?, channel_token=?,
+         channel_expires_at=?, channel_renew_at=? WHERE user_id=? AND provider=?`,
+    )
+    .bind(ch.id, ch.resourceId, ch.tokenHash, ch.expiresAt, renewAt, userId, P)
+    .run();
+}
+
+/** A failed watch: retried at `at`, the old channel (if any) kept until then. */
+export async function deferChannel(db: D1Database, userId: string, at: number): Promise<void> {
+  await db
+    .prepare(`UPDATE integration_connections SET channel_renew_at=? WHERE user_id=? AND provider=?`)
+    .bind(at, userId, P)
+    .run();
+}
+
+interface ChannelRow {
+  user_id: string;
+  channel_id: string | null;
+  channel_resource: string | null;
+  channel_token: string | null;
+  channel_expires_at: number | null;
+}
+
+const toChannel = (r: ChannelRow): Channel | null =>
+  r.channel_id && r.channel_resource && r.channel_token
+    ? {
+        id: r.channel_id,
+        resourceId: r.channel_resource,
+        tokenHash: r.channel_token,
+        expiresAt: r.channel_expires_at ?? 0,
+      }
+    : null;
+
+const CHANNEL_COLS = "user_id, channel_id, channel_resource, channel_token, channel_expires_at";
+
+export async function getChannel(db: D1Database, userId: string): Promise<Channel | null> {
+  const row = await db
+    .prepare(`SELECT ${CHANNEL_COLS} FROM integration_connections WHERE user_id=? AND provider=?`)
+    .bind(userId, P)
+    .first<ChannelRow>();
+  return row && toChannel(row);
+}
+
+/** Cross-user: the webhook knows only the channel id. Revoked connections answer null. */
+export async function channelById(
+  db: D1Database,
+  channelId: string,
+): Promise<{ userId: string; channel: Channel } | null> {
+  const row = await db
+    .prepare(
+      `SELECT ${CHANNEL_COLS} FROM integration_connections
+       WHERE channel_id=? AND provider=? AND status='active'`,
+    )
+    .bind(channelId, P)
+    .first<ChannelRow>();
+  const channel = row && toChannel(row);
+  return row && channel && { userId: row.user_id, channel };
+}
+
+/** Active connections whose channel is due (none yet, expiring, or a retry), oldest first. */
+export async function listChannelRenewals(
+  db: D1Database,
+  now: number,
+  limit: number,
+): Promise<string[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT user_id FROM integration_connections
+       WHERE provider=? AND status='active' AND COALESCE(channel_renew_at,0)<=?
+       ORDER BY COALESCE(channel_renew_at,0) LIMIT ?`,
+    )
+    .bind(P, now, limit)
     .all<{ user_id: string }>();
   return results.map((r) => r.user_id);
 }

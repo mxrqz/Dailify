@@ -22,6 +22,7 @@ import { EVENTS_API, field, json, text, updatedOf } from "./api";
 import { eventId, newMeet, toEvent, type GoogleEvent } from "./event";
 import { syncCalendar } from "./sync";
 import { TASKS_SCOPE, isGoogleTask, pushTask } from "./tasks";
+import { watchCalendar } from "./watch";
 
 const NO_DAY = "Tarefa sem dia não vira evento: escolha um dia antes";
 
@@ -293,5 +294,12 @@ export const googleCalendar: Provider = {
     return { accountId: sub, email: text(body, "email") ?? null };
   },
   onTaskChanged: syncEvent,
-  sync: (env, userId) => syncCalendar(env, userId),
+  async sync(env, userId) {
+    const imported = await syncCalendar(env, userId);
+    // A failed watch only means polling until the cron opens one.
+    await watchCalendar(env, userId).catch((err: unknown) =>
+      console.error(`Google watch failed for ${userId}`, err),
+    );
+    return imported;
+  },
 };

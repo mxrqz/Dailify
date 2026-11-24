@@ -123,3 +123,14 @@ export const gtask = {
   status: "needsAction",
   webViewLink: "https://tasks.google.com/task/dGFzay0x",
 };
+
+// `events.watch`: the channel, `expiration` as Google sends an int64 (a string).
+export const WATCH = `${EVENTS}/watch`;
+export const STOP = "https://www.googleapis.com/calendar/v3/channels/stop";
+export const channel = (id: string, expiration: number) => ({
+  kind: "api#channel",
+  id,
+  resourceId: "ret08u3rv24htgh289g",
+  resourceUri: `${EVENTS}?alt=json`,
+  expiration: String(expiration),
+});

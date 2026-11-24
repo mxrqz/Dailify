@@ -464,7 +464,8 @@ export async function deleteLink(
 
 /**
  * A polled provider's throttle and lock, like `claimSync`: moves `synced_at` or answers null. Its
- * `sync_token` column holds the ETag of the last listing.
+ * `sync_token` column holds the ETag of the last listing. A non-zero `minGap` widens to the
+ * provider's own `poll_gap` (X-Poll-Interval); 0 bypasses both.
  */
 export async function claimPoll(
   db: D1Database,
@@ -472,27 +473,54 @@ export async function claimPoll(
   provider: ProviderId,
   now: number,
   minGap: number,
-): Promise<{ etag: string | null } | null> {
+): Promise<{ etag: string | null; modified: string | null; fullAt: number | null } | null> {
   const row = await db
     .prepare(
       `UPDATE integration_connections SET synced_at=?1
-       WHERE user_id=?2 AND provider=?3 AND status='active' AND COALESCE(synced_at,0)<?4
-       RETURNING sync_token`,
+       WHERE user_id=?2 AND provider=?3 AND status='active' AND COALESCE(synced_at,0) <
+         ?1 - CASE WHEN ?4=0 THEN 0 ELSE MAX(?4, COALESCE(poll_gap,0)) END
+       RETURNING sync_token, poll_modified, full_synced_at`,
     )
-    .bind(now, userId, provider, now - minGap)
-    .first<{ sync_token: string | null }>();
-  return row && { etag: row.sync_token };
+    .bind(now, userId, provider, minGap)
+    .first<{
+      sync_token: string | null;
+      poll_modified: string | null;
+      full_synced_at: number | null;
+    }>();
+  return row && { etag: row.sync_token, modified: row.poll_modified, fullAt: row.full_synced_at };
 }
 
-export async function saveEtag(
+/** A whole listing went through: its ETag and when, so the next full pass can wait. */
+export async function saveFullPass(
   db: D1Database,
   userId: string,
   provider: ProviderId,
   etag: string | null,
+  at: number,
 ): Promise<void> {
   await db
-    .prepare(`UPDATE integration_connections SET sync_token=? WHERE user_id=? AND provider=?`)
-    .bind(etag, userId, provider)
+    .prepare(
+      `UPDATE integration_connections SET sync_token=COALESCE(?, sync_token), full_synced_at=?
+       WHERE user_id=? AND provider=?`,
+    )
+    .bind(etag, at, userId, provider)
+    .run();
+}
+
+/** The notifications poll: its Last-Modified (null keeps the stored one) and X-Poll-Interval. */
+export async function savePoll(
+  db: D1Database,
+  userId: string,
+  provider: ProviderId,
+  modified: string | null,
+  gap: number,
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE integration_connections SET poll_modified=COALESCE(?, poll_modified), poll_gap=?
+       WHERE user_id=? AND provider=?`,
+    )
+    .bind(modified, gap, userId, provider)
     .run();
 }
 

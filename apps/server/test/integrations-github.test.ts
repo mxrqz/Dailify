@@ -3,12 +3,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 let userId = "";
 let plan: "free" | "pro" = "pro";
 vi.mock("../src/auth", () => import("./session"));
-import { mockSession } from "./session";
+import { mockSession, seedUser } from "./session";
 mockSession(() => ({ id: userId, plan }));
 
 import { env } from "cloudflare:workers";
 import app from "../src/index";
-import { github, syncGithub } from "../src/integrations/github";
+import { github, pollGithub, syncGithub } from "../src/integrations/github";
 import { openTokens, sealTokens } from "../src/integrations/connection";
 import { getConnection, listProviderLinks, upsertConnection } from "../src/db/integrations";
 import { getTask } from "../src/db/tasks";
@@ -180,6 +180,93 @@ describe("GitHub import", () => {
     routes[`${API}/issues`] = () => new Response("", { status: 401 });
     await expect(syncGithub(env, userId, 0)).rejects.toThrow(/revoked/);
     expect((await getConnection(env.DB, userId, "github"))?.status).toBe("revoked");
+  });
+});
+
+describe("GitHub poll (pollGithub)", () => {
+  const MODIFIED = "Thu, 19 Nov 2026 12:00:00 GMT";
+  const NOTIFICATIONS = `${API}/notifications`;
+
+  beforeEach(async () => {
+    await seed();
+    await seedUser(env.DB, userId, { plan: "pro" });
+  });
+
+  /** A full pass at `fullAgo`, the poll throttle released `polledAgo` back. */
+  const state = (fullAgo: number, polledAgo = 6 * 60_000, gap: number | null = null) =>
+    env.DB.prepare(
+      `UPDATE integration_connections SET full_synced_at=?, synced_at=?, poll_modified=?,
+         poll_gap=? WHERE user_id=? AND provider='github'`,
+    )
+      .bind(Date.now() - fullAgo, Date.now() - polledAgo, MODIFIED, gap, userId)
+      .run();
+
+  it("a 304 from /notifications costs no /issues call", async () => {
+    await state(60_000);
+    routes[NOTIFICATIONS] = () => new Response(null, { status: 304 });
+    await pollGithub(env, userId);
+    const sent = callsTo(NOTIFICATIONS);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].headers.get("if-modified-since")).toBe(MODIFIED);
+    expect(new URL(sent[0].url).searchParams.get("participating")).toBe("true");
+    expect(callsTo(`${API}/issues`)).toHaveLength(0);
+  });
+
+  it("a new assign thread runs the full pass and stores Last-Modified", async () => {
+    await state(60_000);
+    const next = "Thu, 19 Nov 2026 13:00:00 GMT";
+    routes[NOTIFICATIONS] = () =>
+      Response.json(
+        [
+          { reason: "mention", updated_at: "2026-11-19T12:30:00Z" },
+          { reason: "assign", updated_at: "2026-11-19T12:50:00Z" },
+        ],
+        { headers: { "last-modified": next, "x-poll-interval": "60" } },
+      );
+    await pollGithub(env, userId);
+    expect(callsTo(`${API}/issues`)).toHaveLength(1);
+    expect(await tasksOf()).toHaveLength(2);
+    const row = await env.DB.prepare(
+      `SELECT poll_modified, poll_gap FROM integration_connections WHERE user_id=?`,
+    )
+      .bind(userId)
+      .first();
+    expect(row).toEqual({ poll_modified: next, poll_gap: 60_000 });
+  });
+
+  it("threads that aren't a new assignment don't import", async () => {
+    await state(60_000);
+    routes[NOTIFICATIONS] = () =>
+      Response.json([
+        { reason: "review_requested", updated_at: "2026-11-19T12:50:00Z" },
+        { reason: "assign", updated_at: "2026-11-19T11:00:00Z" },
+      ]);
+    await pollGithub(env, userId);
+    expect(callsTo(`${API}/issues`)).toHaveLength(0);
+  });
+
+  it("past six hours since the last full pass, /issues runs anyway", async () => {
+    await state(7 * 3_600_000);
+    await pollGithub(env, userId);
+    expect(callsTo(NOTIFICATIONS)).toHaveLength(0);
+    expect(callsTo(`${API}/issues`)).toHaveLength(1);
+  });
+
+  it("an X-Poll-Interval wider than the throttle holds the next poll", async () => {
+    await state(60_000, 6 * 60_000, 10 * 60_000);
+    routes[NOTIFICATIONS] = () => new Response(null, { status: 304 });
+    await pollGithub(env, userId);
+    expect(calls).toHaveLength(0);
+    await state(60_000, 11 * 60_000, 10 * 60_000);
+    await pollGithub(env, userId);
+    expect(callsTo(NOTIFICATIONS)).toHaveLength(1);
+  });
+
+  it("a token refused by /notifications falls back to the /issues poll", async () => {
+    await state(60_000);
+    routes[NOTIFICATIONS] = () => new Response("", { status: 403 });
+    await pollGithub(env, userId);
+    expect(callsTo(`${API}/issues`)).toHaveLength(1);
   });
 });
 
