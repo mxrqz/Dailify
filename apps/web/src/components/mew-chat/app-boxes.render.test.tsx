@@ -159,14 +159,14 @@ describe("SendBody after Enviar", () => {
 
   it("a created issue shows its number, the assignment and the GitHub link", () => {
     const url = "https://github.com/acme/app/issues/3";
-    mount({ ...issue, step: "done", url, ref: "acme/app#3" });
+    mount({ ...issue, step: "done", url, ref: "acme/app#3", assigned: true });
     expect(screen.getByText(fill(t.sendBox.created, { n: "3" }))).toBeInTheDocument();
     expect(screen.getByText(t.sendBox.assigned)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: t.sendBox.seeIssue })).toHaveAttribute("href", url);
   });
 
-  it("an unassigned issue doesn't claim a task, and an older sent box has no link", () => {
-    mount({ ...issue, step: "done", assign: false, ref: "acme/app#3" });
+  it("an issue GitHub didn't assign doesn't claim a task, and an older sent box has no link", () => {
+    mount({ ...issue, step: "done", assign: true, assigned: false, ref: "acme/app#3" });
     expect(screen.queryByText(t.sendBox.assigned)).not.toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });

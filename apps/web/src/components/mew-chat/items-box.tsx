@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import {
   ArrowUpRightIcon,
   CheckIcon,
@@ -175,17 +175,14 @@ function OpenLink({ block }: { block: ItemsBlock }) {
 export function ItemsView({
   block,
   now,
-  added,
   onAdd,
 }: {
   block: ItemsBlock;
   now: number;
-  /** Urls turned into tasks from this card. */
-  added: string[];
   onAdd: (item: MewCardItem) => void;
 }) {
   const Logo = block.provider === "slack" ? SlackLogo : GitHubLogo;
-  const linked = (item: MewCardItem) => Boolean(item.linked) || added.includes(item.url);
+  const linked = (item: MewCardItem) => Boolean(item.linked);
   const { detail } = block;
   const first = block.items.at(0);
   const more = block.total - block.items.length;
@@ -285,12 +282,16 @@ export function ItemsView({
   );
 }
 
-/** Wires "Virar tarefa" to the undated create (optimistic, queued offline). */
-export function ItemsBox({ block }: { block: ItemsBlock }) {
+/** Wires "Virar tarefa" to the undated create (optimistic, queued offline); `onAdded` persists the check. */
+export function ItemsBox({
+  block,
+  onAdded,
+}: {
+  block: ItemsBlock;
+  onAdded: (url: string) => void;
+}) {
   const { create } = useCreateTask();
   const now = +useNow(60_000);
-  // ponytail: local only, so a reload shows "+" again until the next read marks it linked.
-  const [added, setAdded] = useState<string[]>([]);
   const add = async (item: MewCardItem) => {
     const text = item.title.trim().slice(0, TASK_LIMITS.titleMax);
     const parsed = fromWire(
@@ -305,7 +306,7 @@ export function ItemsBox({ block }: { block: ItemsBlock }) {
       },
       appTimeZone(),
     );
-    if (await create(parsed, { undatedOnly: true })) setAdded((cur) => [...cur, item.url]);
+    if (await create(parsed, { undatedOnly: true })) onAdded(item.url);
   };
-  return <ItemsView block={block} now={now} added={added} onAdd={(item) => void add(item)} />;
+  return <ItemsView block={block} now={now} onAdd={(item) => void add(item)} />;
 }
