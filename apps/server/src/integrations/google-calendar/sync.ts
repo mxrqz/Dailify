@@ -41,6 +41,7 @@ const P = "google-calendar";
 const THROTTLE = 60_000;
 const DAY = 86_400_000;
 const WINDOW = 30 * DAY;
+const PUSHED_POLL = 3_600_000;
 // ponytail: 10 páginas × 250 = 2500 eventos; acima disso não vem nextSyncToken e cada passada
 // refaz o full. Paginar entre passadas (guardar o pageToken) se alguém chegar perto.
 const MAX_PAGES = 10;
@@ -479,7 +480,12 @@ export async function syncIfDue(env: Env, userId: string): Promise<void> {
   }
 }
 
-/** O cron: as 25 conexões que esperam há mais tempo, uma de cada vez (teto de subrequests). */
+/**
+ * O cron: as 25 conexões que esperam há mais tempo, uma de cada vez (teto de subrequests). Pushed
+ * ones are polled hourly at most: Google drops some pushes, and the webhook's 60 s throttle drops
+ * a change that lands right after a pass.
+ */
 export async function syncOldest(env: Env): Promise<void> {
-  for (const userId of await listOldestSyncs(env.DB, 25)) await syncIfDue(env, userId);
+  for (const userId of await listOldestSyncs(env.DB, 25, Date.now(), P, PUSHED_POLL))
+    await syncIfDue(env, userId);
 }

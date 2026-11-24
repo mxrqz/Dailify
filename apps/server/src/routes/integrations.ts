@@ -45,7 +45,9 @@ import { loadCtx, makeCtx, revokeSealed, sealTokens } from "../integrations/conn
 import { pushLink } from "../integrations/propagate";
 import { getTask } from "../db/tasks";
 import { createEvent, replaceMeet } from "../integrations/google-calendar";
+import { syncIfDue } from "../integrations/google-calendar/sync";
 import { TASKS_SCOPE } from "../integrations/google-calendar/tasks";
+import { channelOwner, stopCalendarWatch } from "../integrations/google-calendar/watch";
 import { ActionError, type Ctx } from "../integrations/types";
 
 const STATE_TTL = 10 * 60 * 1000;
@@ -302,6 +304,21 @@ integrations.delete("/integrations/:provider/grants/read", async (c) => {
   return c.body(null, 204);
 });
 
+// Google's push: public (no session; the channel token is the proof) and answered at once, the
+// sync in the background. Any non-2xx is a failure Google doesn't retry, so an unknown channel 404s.
+integrations.post("/webhooks/google-calendar", async (c) => {
+  const userId = await channelOwner(
+    c.env,
+    c.req.header("x-goog-channel-id") ?? "",
+    c.req.header("x-goog-channel-token") ?? "",
+  );
+  if (!userId) return fail(c, 404, "Unknown channel");
+  // `sync` only announces a new channel; `exists` is a change. syncIfDue keeps the 60 s throttle.
+  if (c.req.header("x-goog-resource-state") === "exists")
+    c.executionCtx.waitUntil(syncIfDue(c.env, userId));
+  return c.body(null, 204);
+});
+
 // Sem gate de plano: quem perdeu o plano ainda precisa conseguir desconectar. As tarefas ficam,
 // inclusive as importadas: só os vínculos (e o syncToken, com a conexão) saem.
 integrations.delete("/integrations/:provider", async (c) => {
@@ -309,6 +326,8 @@ integrations.delete("/integrations/:provider", async (c) => {
   if (!isProviderId(id)) return fail(c, 404, "Integração desconhecida");
   const userId = c.get("userId");
   const row = await getConnection(c.env.DB, userId, id);
+  // Before the revoke: only the token that opened the channel may stop it.
+  if (row && id === "google-calendar") await stopCalendarWatch(c.env, userId);
   if (row && !(await sharesGrant(c.env, userId, id)))
     await revokeSealed(c.env, userId, id, row.tokens);
   await deleteConnection(c.env.DB, userId, id);

@@ -15,7 +15,8 @@ import {
   deleteLink,
   listProviderLinks,
   markRevoked,
-  saveEtag,
+  saveFullPass,
+  savePoll,
 } from "../../db/integrations";
 import { appendCompletion } from "../../db/tasks";
 import { planOf } from "../../db/user";
@@ -32,8 +33,10 @@ const HEADERS = {
   "x-github-api-version": "2022-11-28",
   "user-agent": "Mewki",
 };
-// `/issues` sends no X-Poll-Interval; this is the floor between two polls of one connection.
+// The floor between two polls of one connection; `/notifications`' X-Poll-Interval can widen it.
 const THROTTLE = 5 * 60_000;
+// Notifications don't reliably report a close or an unassign, so the full pass settles those.
+const FULL_EVERY = 6 * 3_600_000;
 const PAGE = 100;
 // No "." or ".." part: the URL would normalize them into another API path.
 const REPO = /^(?!\.\.?\/)[\w.-]+\/(?!\.\.?$)[\w.-]+$/;
@@ -114,13 +117,22 @@ export async function syncGithub(
   if (!claim) return { imported: 0 };
   const ctx = await loadCtx(env, userId, P);
   if (!ctx) return { imported: 0 };
+  return fullPass(ctx, claim.etag, now);
+}
+
+/** The `/issues` listing: imports what is new, settles what left it. */
+async function fullPass(ctx: Ctx, etag: string | null, now: number): Promise<{ imported: number }> {
+  const { env, userId } = ctx;
   // A 304 costs no rate limit and means nothing changed.
   const res = await call(
     ctx,
     `/issues?filter=assigned&state=open&per_page=${PAGE}`,
-    claim.etag ? { "if-none-match": claim.etag } : {},
+    etag ? { "if-none-match": etag } : {},
   );
-  if (res.status === 304) return { imported: 0 };
+  if (res.status === 304) {
+    await saveFullPass(env.DB, userId, P, null, now);
+    return { imported: 0 };
+  }
   if (!res.ok) throw new Error(`GitHub /issues: ${res.status}`);
   const raw = records(await res.json());
   const items = raw.map(readItem).filter((i) => i !== null);
@@ -167,21 +179,58 @@ export async function syncGithub(
     for (const l of links)
       if (!l.done && !open.has(l.externalId)) await settle(ctx, l.taskId, l.externalId, now);
   }
-  await saveEtag(env.DB, userId, P, res.headers.get("etag"));
+  await saveFullPass(env.DB, userId, P, res.headers.get("etag"), now);
   return { imported };
+}
+
+/**
+ * Between full passes only `/notifications` is polled (a 304 is free); a new `assign` thread
+ * runs the full pass, so import and settle stay in `fullPass`.
+ */
+async function pollNotifications(env: Env, userId: string): Promise<void> {
+  const now = Date.now();
+  const claim = await claimPoll(env.DB, userId, P, now, THROTTLE);
+  if (!claim) return;
+  const ctx = await loadCtx(env, userId, P);
+  if (!ctx) return;
+  if (now - (claim.fullAt ?? 0) >= FULL_EVERY) {
+    await fullPass(ctx, claim.etag, now);
+    return;
+  }
+  const res = await call(
+    ctx,
+    "/notifications?participating=true&all=true",
+    claim.modified ? { "if-modified-since": claim.modified } : {},
+  );
+  const gap = (Number(res.headers.get("x-poll-interval")) || 0) * 1000;
+  if (res.status === 304) return savePoll(env.DB, userId, P, null, gap);
+  // A token without notifications access: the old poll, the full pass every time.
+  if (res.status === 403 || res.status === 404) {
+    await fullPass(ctx, claim.etag, now);
+    return;
+  }
+  if (!res.ok) throw new Error(`GitHub /notifications: ${res.status}`);
+  const since = Date.parse(claim.modified ?? "") || 0;
+  const assigned = records(await res.json()).some(
+    (t) => t.reason === "assign" && Date.parse(str(t.updated_at)) > since,
+  );
+  // Full pass first: if it fails, the next poll sees the same threads again.
+  if (assigned) await fullPass(ctx, claim.etag, now);
+  await savePoll(env.DB, userId, P, res.headers.get("last-modified"), gap);
 }
 
 /** The `GET /tasks` `waitUntil` and the cron: plan-gated, failures only logged. */
 export async function pollGithub(env: Env, userId: string): Promise<void> {
   try {
-    if (canUseIntegration(await planOf(env.DB, userId), P)) await syncGithub(env, userId);
+    if (canUseIntegration(await planOf(env.DB, userId), P)) await pollNotifications(env, userId);
   } catch (err) {
     console.error(`GitHub sync failed for ${userId}`, err);
   }
 }
 
 export async function pollOldestGithub(env: Env): Promise<void> {
-  for (const userId of await listOldestSyncs(env.DB, 25, P)) await pollGithub(env, userId);
+  for (const userId of await listOldestSyncs(env.DB, 25, Date.now(), P))
+    await pollGithub(env, userId);
 }
 
 /** A card row for an issue or PR; `linked` = already a Mewki task. */

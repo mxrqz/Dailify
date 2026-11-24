@@ -22,6 +22,7 @@ import { sweepMagicLinks } from "./db/user";
 import { sweepTombstones } from "./db/tasks";
 import { pollOldestGithub } from "./integrations/github";
 import { syncOldest } from "./integrations/google-calendar/sync";
+import { renewChannels } from "./integrations/google-calendar/watch";
 import { fail } from "./lib/errors";
 import { MCP_ICON } from "./lib/mcp";
 import { isAllowedOrigin } from "./lib/origin";
@@ -155,6 +156,7 @@ export default Object.assign(app, {
   scheduled: async (_controller: ScheduledController, env: Env, ctx: ExecutionContext) => {
     ctx.waitUntil(dispatchAlerts(env));
     ctx.waitUntil(syncOldest(env));
+    ctx.waitUntil(renewChannels(env));
     ctx.waitUntil(pollOldestGithub(env));
     // Its own waitUntil: a failed sweep never holds back alerts or sync.
     ctx.waitUntil(sweepMagicLinks(env.DB, Date.now(), EMAIL_COOLDOWN_MS));
