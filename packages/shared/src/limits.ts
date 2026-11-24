@@ -26,6 +26,9 @@ export const TASK_LIMITS = {
   spanDaysMax: 31,
 } as const;
 
+/** `user.username` length; the rest of the rule is `usernameProblem` (profile.ts). */
+export const USERNAME_LIMITS = { min: 3, max: 30 } as const;
+
 /**
  * Janela de epoch-ms plausível. Fora dela é lixo: segundos no lugar de ms, NaN, overflow de parse.
  */

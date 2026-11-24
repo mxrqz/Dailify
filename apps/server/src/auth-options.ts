@@ -1,9 +1,18 @@
 import type { BetterAuthOptions } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import type { GenericEndpointContext } from "better-auth";
-import { bearer, captcha, emailOTP, jwt, magicLink, oneTimeToken } from "better-auth/plugins";
+import {
+  bearer,
+  captcha,
+  emailOTP,
+  jwt,
+  magicLink,
+  oneTimeToken,
+  username,
+} from "better-auth/plugins";
 import { mcp } from "@better-auth/mcp";
 import { getAuthenticatorName, passkey } from "@better-auth/passkey";
+import { usernameProblem } from "@dailify/shared";
 import type { Env } from "./index";
 import { allowedOrigins, NATIVE_ORIGINS } from "./lib/origin";
 import { bytesToBase64url, sha256b64url } from "./lib/encoding";
@@ -18,6 +27,7 @@ import {
 import { mailLater, mfa, rowsFor, security } from "./auth-security";
 import { cancelSubscriptionsOf, stripeClient } from "./lib/stripe";
 import { revokeAll } from "./integrations/connection";
+import { dropAvatars } from "./lib/avatars";
 import {
   claimMagicLinkSend,
   deleteUserData,
@@ -92,6 +102,8 @@ const requireVerifier = (db: D1Database) =>
     // Codes only go out inside the magic-link e-mail: the plugin's other routes send or burn one.
     if (ctx.path.startsWith("/email-otp/") || ctx.path === "/forget-password/email-otp")
       throw new APIError("NOT_FOUND");
+    // A username is a handle, not a first factor: its sign-in would bypass captcha and `FIRST_FACTOR`.
+    if (ctx.path === "/sign-in/username") throw new APIError("NOT_FOUND");
     if (ctx.path === "/sign-in/magic-link" && challenge !== undefined && !isChallenge(challenge))
       throw new APIError("BAD_REQUEST", { message: "invalid challenge" });
     if (ctx.path === "/one-time-token/generate" && !isChallenge(ctx.query?.challenge))
@@ -194,6 +206,10 @@ export function authOptions(env: Env, background?: (promise: Promise<unknown>) =
         afterDelete: async (user) => {
           await deleteUserData(env.DB, user.id);
           await forgetEmail(env.DB, user.email);
+          // The row is gone already: a failed R2 call is logged, never a failed deletion.
+          await dropAvatars(env.AVATARS, user.id).catch((err: unknown) =>
+            console.error(`Avatar cleanup failed for ${user.id}`, err),
+          );
           const bye = sendEmail(env, { to: user.email, ...accountDeleted() }).catch(
             (err: unknown) => console.error("Account deletion e-mail failed", err),
           );
@@ -266,6 +282,12 @@ export function authOptions(env: Env, background?: (promise: Promise<unknown>) =
             name: getAuthenticatorName(verification.registrationInfo?.aaguid),
           }),
         },
+      }),
+      // Lowercased before the check, so "Ana" is stored as "ana"; no display copy kept.
+      username({
+        displayUsername: false,
+        validationOrder: { username: "post-normalization" },
+        usernameValidator: (name) => usernameProblem(name) === null,
       }),
       // Signs the MCP access tokens; the header would hand every session a JWT it never uses.
       jwt({ disableSettingJwtHeader: true }),
