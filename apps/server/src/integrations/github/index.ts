@@ -341,7 +341,13 @@ async function createIssue(
     throw new ActionError(404, `This GitHub account can't open issues in ${repo}`);
   if (!res.ok) throw new Error(`GitHub create issue in ${repo}: ${res.status}`);
   const raw: unknown = await res.json().catch(() => null);
-  if (login)
+  // GitHub silently drops an assignee without push access: trust only what it answers.
+  const assigned =
+    Boolean(login) &&
+    isRecord(raw) &&
+    Array.isArray(raw.assignees) &&
+    raw.assignees.some((a) => isRecord(a) && a.login === login);
+  if (assigned)
     try {
       await syncGithub(env, userId, 0);
     } catch (err) {
@@ -352,6 +358,7 @@ async function createIssue(
   return {
     ...(url.startsWith("https://") && { url }),
     ...(typeof n === "number" && { ref: `${repo}#${n}` }),
+    ...(draft.assign && { assigned }),
   };
 }
 
