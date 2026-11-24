@@ -40,7 +40,7 @@ const list: ItemsBlock = {
 };
 
 const view = (block: ItemsBlock, onAdd = vi.fn()) =>
-  render(<ItemsView block={block} now={NOW} added={[]} onAdd={onAdd} />);
+  render(<ItemsView block={block} now={NOW} onAdd={onAdd} />);
 
 describe("ItemsView", () => {
   it("lists rows with their meta, a check on linked ones and +N for the rest", () => {
@@ -133,9 +133,15 @@ describe("ago", () => {
 });
 
 describe("ItemsBox", () => {
-  it("Virar tarefa creates an undated task with the title and the link, then shows the check", async () => {
+  it("Virar tarefa creates an undated task with the title and the link, then reports its url", async () => {
     hooks.create.mockResolvedValue(true);
-    render(<ItemsBox block={{ ...list, items: [issue(2, { title: "  Fix login  " })] }} />);
+    const onAdded = vi.fn();
+    render(
+      <ItemsBox
+        block={{ ...list, items: [issue(2, { title: "  Fix login  " })] }}
+        onAdded={onAdded}
+      />,
+    );
     await userEvent.click(screen.getByRole("button", { name: t.items.add }));
     expect(hooks.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -145,13 +151,15 @@ describe("ItemsBox", () => {
       }),
       { undatedOnly: true },
     );
-    expect(await screen.findByRole("img", { name: t.items.linked })).toBeInTheDocument();
+    expect(onAdded).toHaveBeenCalledWith("https://github.com/acme/app/issues/2");
   });
 
-  it("a refused create keeps the button", async () => {
+  it("a refused create reports nothing", async () => {
     hooks.create.mockResolvedValue(false);
-    render(<ItemsBox block={{ ...list, items: [issue(2)] }} />);
+    const onAdded = vi.fn();
+    render(<ItemsBox block={{ ...list, items: [issue(2)] }} onAdded={onAdded} />);
     await userEvent.click(screen.getByRole("button", { name: t.items.add }));
+    expect(onAdded).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: t.items.add })).toBeInTheDocument();
   });
 });

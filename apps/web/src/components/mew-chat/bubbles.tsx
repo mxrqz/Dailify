@@ -115,7 +115,12 @@ export function Reply({
                     ))}
                   </ul>
                 ) : block.kind === "items" ? (
-                  <ItemsBox block={block} />
+                  <ItemsBox
+                    block={block}
+                    onAdded={(url) =>
+                      dispatch({ type: "added", message: message.id, index: i, url })
+                    }
+                  />
                 ) : block.kind === "confirm" ? (
                   <ConfirmBody block={block} dispatch={dispatch} />
                 ) : block.kind === "permission" ? (

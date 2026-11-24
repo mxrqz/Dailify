@@ -201,7 +201,7 @@ function SendDraft({
       {block.failed && (
         <p
           role="alert"
-          className="flex items-center gap-1.5 border-t border-separator px-3 py-2 text-footnote text-brand-text"
+          className="flex items-center gap-1.5 border-t border-separator px-3 py-2 text-footnote text-warning"
         >
           <CircleAlertIcon aria-hidden="true" className="size-4 flex-none" />
           {t.sendBox.failed}
@@ -251,7 +251,7 @@ function Sent({ block }: { block: SendBlock }) {
       <p className="mt-0.5 truncate text-footnote text-ink-secondary">
         {block.subject ?? block.text}
       </p>
-      {issue && block.assign && (
+      {issue && block.assigned && (
         <p className="text-footnote text-ink-secondary">{t.sendBox.assigned}</p>
       )}
       {block.url && (

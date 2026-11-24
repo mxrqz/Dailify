@@ -131,6 +131,32 @@ describe("chatReducer", () => {
     expect(loadChat("u3")).toEqual(s);
   });
 
+  it("added marks only that card's row linked, and it survives a reload", () => {
+    const card = (url: string) => ({
+      kind: "items" as const,
+      provider: "github" as const,
+      source: "GitHub",
+      url: "https://github.com/issues/assigned",
+      total: 2,
+      items: [
+        { title: "A", url, icon: "issue" as const },
+        { title: "B", url: `${url}0`, icon: "issue" as const },
+      ],
+    });
+    const url = "https://github.com/a/b/issues/1";
+    const s = asked({ reply: "Achei.", intent: "answer", blocks: [card(url), card(url)] });
+    const t = chatReducer(s, { type: "added", message: mewId("s"), index: 1, url });
+    const mew = t.at(-1);
+    const linked = (i: number) =>
+      mew?.from === "mew" && mew.blocks[i].kind === "items"
+        ? mew.blocks[i].items.map((x) => Boolean(x.linked))
+        : [];
+    expect(linked(0)).toEqual([false, false]);
+    expect(linked(1)).toEqual([true, false]);
+    saveChat("u5", t);
+    expect(loadChat("u5")).toEqual(t);
+  });
+
   it("a send goes out, lands with its url and ref that survive a reload, or comes back failed", () => {
     const s = asked({
       reply: "Rascunho.",
@@ -170,8 +196,14 @@ describe("chatReducer", () => {
     expect(send(loadChat("u4"))).toMatchObject({ step: "done", sending: false });
 
     const url = "https://github.com/acme/app/issues/3";
-    t = chatReducer(t, { type: "sent", block: "i", url, ref: "acme/app#3" });
-    expect(send(t)).toMatchObject({ step: "done", sending: false, url, ref: "acme/app#3" });
+    t = chatReducer(t, { type: "sent", block: "i", url, ref: "acme/app#3", assigned: false });
+    expect(send(t)).toMatchObject({
+      step: "done",
+      sending: false,
+      url,
+      ref: "acme/app#3",
+      assigned: false,
+    });
     saveChat("u4", t);
     expect(loadChat("u4")).toEqual(t);
   });
