@@ -56,6 +56,19 @@ describe("toEvent", () => {
     expect(e?.conferenceData).toBeUndefined();
   });
 
+  it("pushes a timed task's alert as its only popup reminder, and none without an alert", () => {
+    const reminders = (over: Partial<Task>) => toEvent(task(over), TZ, { meet: false })?.reminders;
+    expect(reminders({ alert: at(10, 16, 14, 45) })).toEqual({
+      useDefault: false,
+      overrides: [{ method: "popup", minutes: 15 }],
+    });
+    expect(reminders({})).toEqual({ useDefault: false, overrides: [] });
+    expect(reminders({ undated: true, alert: at(10, 30, 9) })).toEqual({
+      useDefault: true,
+      overrides: [],
+    });
+  });
+
   it("Sem data com lembrete = dia inteiro no dia do lembrete; sem lembrete = null", () => {
     const e = toEvent(task({ undated: true, alert: at(10, 30, 9) }), TZ, { meet: false });
     expect(e?.start).toEqual({ date: "2026-11-30" });

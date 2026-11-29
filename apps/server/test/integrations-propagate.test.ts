@@ -163,6 +163,20 @@ describe("propagação de tarefa vinculada", () => {
     expect(googleCalls()).toHaveLength(0);
   });
 
+  it("an alert change reaches a Mewki-created event as its reminder, never a linked one", async () => {
+    await seed();
+    await patch({ alert: at(16, 9) });
+    expect(bodyOf()).toEqual({
+      reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 60 }] },
+    });
+
+    userId = `eu-${crypto.randomUUID()}`;
+    calls = [];
+    await seed({}, { external: "ev1" });
+    await patch({ alert: at(16, 9) });
+    expect(googleCalls()).toHaveLength(0);
+  });
+
   it("convite readonly: a edição fica na Mewki, nenhum PATCH", async () => {
     await seed({}, { external: "ev1", readonly: true });
     expect((await patch({ title: "Outro", date: at(17, 9) })).status).toBe(200);

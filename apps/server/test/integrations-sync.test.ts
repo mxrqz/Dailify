@@ -495,6 +495,79 @@ describe("syncCalendar", () => {
     expect(lists).toHaveLength(0);
   });
 
+  it("a timed import's alert is Google's earliest reminder, popups first, defaults under useDefault", async () => {
+    respond = () =>
+      page(
+        [
+          ev("padrao", { reminders: { useDefault: true } }),
+          ev("proprio", { reminders: google.remindersOverride }),
+          ev("email", { reminders: google.remindersEmail }),
+          ev("nenhum", { reminders: google.remindersNone }),
+          ev("dia", {
+            start: { date: "2026-12-01" },
+            end: { date: "2026-12-02" },
+            reminders: google.remindersOverride,
+          }),
+        ],
+        { nextSyncToken: "tok-1", defaultReminders: google.defaultReminders },
+      );
+    await sync();
+    expect((await taskOf("padrao"))?.alert).toBe(AT - 10 * 60_000);
+    expect((await taskOf("proprio"))?.alert).toBe(AT - 30 * 60_000);
+    expect((await taskOf("email"))?.alert).toBe(AT - 120 * 60_000);
+    expect((await taskOf("nenhum"))?.alert).toBeUndefined();
+    // All-day keeps the 09:00 anchor, whatever Google's reminders say.
+    expect((await taskOf("dia"))?.alert).toBe(Date.UTC(2026, 11, 1, 9));
+  });
+
+  it("an imported event's alert follows a reminder changed in Google", async () => {
+    respond = () => page([ev("ev1", { reminders: google.remindersOverride })]);
+    await sync();
+    respond = () =>
+      page([ev("ev1", { reminders: google.remindersNone, updated: iso(NOW - 60_000) })]);
+    await sync();
+    expect((await taskOf("ev1"))?.alert).toBeUndefined();
+  });
+
+  it("a full pass fills the missing alert of an unchanged import and writes nothing else", async () => {
+    respond = () => page([ev("ev1", { summary: "Antes" })]);
+    await sync();
+    const before = await taskOf("ev1");
+    await env.DB.prepare(`UPDATE tasks SET alert=NULL, title='Minha versão' WHERE id=?`)
+      .bind(before?.id)
+      .run();
+    respond = () => page([ev("ev1", { summary: "Antes", reminders: google.remindersOverride })]);
+    await sync(true);
+    const after = await taskOf("ev1");
+    expect(after).toMatchObject({ alert: AT - 30 * 60_000, title: "Minha versão" });
+    expect(after?.updatedAt).toBe(before?.updatedAt);
+    expect((await linkOf("ev1"))?.stale).toBe(0);
+  });
+
+  it("a Mewki-created event keeps its own alert, shifted with the start", async () => {
+    const task = own({ alert: AT - 15 * 60_000 });
+    await insertTask(env.DB, userId, task);
+    const id = eventId(task.id);
+    await upsertLink(
+      env.DB,
+      userId,
+      { provider: "google-calendar", taskId: task.id, externalId: id, url: "" },
+      TZ,
+      NOW - 2 * HOUR,
+    );
+    respond = () =>
+      page([
+        ev(id, {
+          start: { dateTime: iso(AT + HOUR), timeZone: TZ },
+          end: { dateTime: iso(AT + 2 * HOUR), timeZone: TZ },
+          reminders: google.remindersNone,
+          updated: iso(NOW + 60_000),
+        }),
+      ]);
+    await sync();
+    expect((await getTask(env.DB, userId, task.id))?.alert).toBe(AT + HOUR - 15 * 60_000);
+  });
+
   it("cron: varre as conexões que esperam há mais tempo", async () => {
     respond = () => page([ev("ev1")]);
     await syncOldest(env);
