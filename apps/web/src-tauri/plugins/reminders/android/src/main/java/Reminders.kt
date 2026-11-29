@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.text.format.DateFormat
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.work.Constraints
@@ -30,7 +31,14 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Date
 import java.util.TimeZone
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+
+// Release builds too: only counts, statuses and id hashes, never the token or a title.
+private const val TAG = "MewkiReminders"
+
+enum class Synced { OK, RETRY, CLEARED }
 
 object Reminders {
   private const val CHANNEL = "reminders"
@@ -53,15 +61,80 @@ object Reminders {
     val periodic = PeriodicWorkRequest.Builder(SyncWorker::class.java, 1, TimeUnit.HOURS)
       .setConstraints(online()).build()
     WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, periodic)
-    refresh(ctx, 0)
+    refresh(ctx, "configure", 0)
   }
 
-  // The delay lets a task write still in flight land before the feed is read.
-  fun refresh(ctx: Context, delaySeconds: Long = 3) {
+  private val executor = Executors.newSingleThreadScheduledExecutor()
+  private var pending: ScheduledFuture<*>? = null
+
+  // In the app's own process while it is open or just hidden: WorkManager jobs get deferred or
+  // stopped (thermal, battery saver, standby buckets), so they only cover the app staying closed.
+  // The delay lets a task write still in flight land before the feed is read; a newer call
+  // replaces a pending one.
+  @Synchronized
+  fun refresh(ctx: Context, trigger: String, delaySeconds: Long = 3) {
+    if (!configured(ctx)) {
+      Log.i(TAG, "refresh skipped ($trigger): not configured")
+      return
+    }
+    val app = ctx.applicationContext
+    pending?.cancel(false)
+    pending = executor.schedule({
+      // A failed fetch retries through WorkManager once online: the periodic job may be an hour off.
+      if (sync(app, trigger) == Synced.RETRY) enqueue(app, 0)
+    }, delaySeconds, TimeUnit.SECONDS)
+  }
+
+  // For callers that can't keep a thread alive (receivers): WorkManager runs it when allowed.
+  fun enqueue(ctx: Context, delaySeconds: Long = 3) {
     if (!configured(ctx)) return
     val once = OneTimeWorkRequest.Builder(SyncWorker::class.java)
       .setConstraints(online()).setInitialDelay(delaySeconds, TimeUnit.SECONDS).build()
     WorkManager.getInstance(ctx).enqueueUniqueWork(ONCE, ExistingWorkPolicy.REPLACE, once)
+  }
+
+  // Fetches the feed and applies it: the one path of the direct refresh and of SyncWorker.
+  fun sync(ctx: Context, trigger: String): Synced {
+    val prefs = prefs(ctx)
+    val api = prefs.getString(API, null)
+    val token = prefs.getString(TOKEN, null)
+    if (api == null || token == null) {
+      Log.i(TAG, "sync skipped ($trigger): not configured")
+      return Synced.OK
+    }
+    Log.i(TAG, "sync start ($trigger)")
+    val tz = URLEncoder.encode(TimeZone.getDefault().id, "UTF-8")
+    return try {
+      val conn = URL("$api/reminders/feed?tz=$tz").openConnection() as HttpURLConnection
+      try {
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 15_000
+        conn.setRequestProperty("Authorization", "Bearer $token")
+        val status = conn.responseCode
+        Log.i(TAG, "feed HTTP $status")
+        when (status) {
+          200 -> {
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val next = JSONObject(body).getJSONArray("reminders")
+            Log.i(TAG, "feed has ${next.length()} reminders")
+            apply(ctx, token, next)
+            Synced.OK
+          }
+          // Dead token (signed out, account deleted): nothing of this login may stay armed.
+          401 -> {
+            if (prefs.getString(TOKEN, null) == token) clear(ctx)
+            Log.i(TAG, "token refused: cleared")
+            Synced.CLEARED
+          }
+          else -> Synced.RETRY
+        }
+      } finally {
+        conn.disconnect()
+      }
+    } catch (e: Exception) {
+      Log.i(TAG, "sync failed ($trigger): ${e.javaClass.simpleName}")
+      Synced.RETRY
+    }
   }
 
   @Synchronized
@@ -80,14 +153,22 @@ object Reminders {
   // Applies a fetched feed unless the token it was fetched with was cleared or replaced meanwhile.
   @Synchronized
   fun apply(ctx: Context, token: String, next: JSONArray) {
-    if (prefs(ctx).getString(TOKEN, null) != token) return
+    if (prefs(ctx).getString(TOKEN, null) != token) {
+      Log.i(TAG, "feed dropped: token changed meanwhile")
+      return
+    }
     val keep = (0 until next.length()).map { next.getJSONObject(it).getString("id") }.toSet()
     val old = feed(ctx)
+    var cancelled = 0
     for (i in 0 until old.length()) {
       val id = old.getJSONObject(i).getString("id")
-      if (id !in keep) cancel(ctx, id)
+      if (id !in keep) {
+        cancel(ctx, id)
+        cancelled++
+      }
     }
     prefs(ctx).edit().putString(FEED, next.toString()).commit()
+    Log.i(TAG, "cancelled $cancelled")
     arm(ctx, next)
   }
 
@@ -95,6 +176,7 @@ object Reminders {
     val alarms = ctx.getSystemService(AlarmManager::class.java)
     val exact = canExact(ctx)
     val now = System.currentTimeMillis()
+    var armed = 0
     for (i in 0 until feed.length()) {
       val item = feed.getJSONObject(i)
       val fireAt = item.getLong("fireAt")
@@ -108,7 +190,9 @@ object Reminders {
       )
       if (exact) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pending)
       else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pending)
+      armed++
     }
+    Log.i(TAG, "armed $armed of ${feed.length()} (${if (exact) "exact" else "inexact"})")
   }
 
   // OEMs that kill background work of apps left battery-optimized (dontkillmyapp.com).
@@ -165,54 +249,31 @@ object Reminders {
 }
 
 class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
-  override fun doWork(): Result {
-    val ctx = applicationContext
-    val prefs = Reminders.prefs(ctx)
-    val api = prefs.getString("apiUrl", null) ?: return Result.success()
-    val token = prefs.getString("token", null) ?: return Result.success()
-    val tz = URLEncoder.encode(TimeZone.getDefault().id, "UTF-8")
-    return try {
-      val conn = URL("$api/reminders/feed?tz=$tz").openConnection() as HttpURLConnection
-      try {
-        conn.connectTimeout = 15_000
-        conn.readTimeout = 15_000
-        conn.setRequestProperty("Authorization", "Bearer $token")
-        when (conn.responseCode) {
-          200 -> {
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            Reminders.apply(ctx, token, JSONObject(body).getJSONArray("reminders"))
-            Result.success()
-          }
-          // Dead token (signed out, account deleted): nothing of this login may stay armed.
-          401 -> {
-            if (prefs.getString("token", null) == token) Reminders.clear(ctx)
-            Result.success()
-          }
-          else -> Result.retry()
-        }
-      } finally {
-        conn.disconnect()
-      }
-    } catch (e: Exception) {
-      Result.retry()
-    }
-  }
+  override fun doWork(): Result =
+    if (Reminders.sync(applicationContext, "worker") == Synced.RETRY) Result.retry() else Result.success()
 }
 
 class AlarmReceiver : BroadcastReceiver() {
   override fun onReceive(ctx: Context, intent: Intent) {
     val id = intent.data?.schemeSpecificPart ?: return
     val title = intent.getStringExtra("title") ?: return
+    val enabled = NotificationManagerCompat.from(ctx).areNotificationsEnabled()
+    Log.i(TAG, "alarm fired id#${id.hashCode()}, notifications ${if (enabled) "on" else "off"}")
     Reminders.notify(ctx, id, title, intent.getLongExtra("at", 0))
   }
 }
 
 // Boot drops every alarm; an update, a clock or zone change, or a new exact-alarm grant can make
-// them stale. Re-arm offline first, then fetch.
+// them stale. Re-arm offline first, then fetch through WorkManager: a receiver's process may die
+// as soon as `onReceive` returns.
 class RearmReceiver : BroadcastReceiver() {
   override fun onReceive(ctx: Context, intent: Intent) {
-    if (!Reminders.configured(ctx)) return
+    if (!Reminders.configured(ctx)) {
+      Log.i(TAG, "rearm skipped (${intent.action}): not configured")
+      return
+    }
+    Log.i(TAG, "rearm (${intent.action})")
     Reminders.arm(ctx, Reminders.feed(ctx))
-    Reminders.refresh(ctx)
+    Reminders.enqueue(ctx)
   }
 }
