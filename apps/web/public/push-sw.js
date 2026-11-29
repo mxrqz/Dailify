@@ -19,20 +19,28 @@ self.addEventListener("push", (event) => {
   }
 
   const time = timeLabel(data.at);
+  // A Slack notice (server/integrations/slack/events.ts) brings its own body, tag and url.
+  const body = typeof data.body === "string" ? data.body : undefined;
   event.waitUntil(
     self.registration.showNotification(data.title || "Mewki", {
-      body: time ? `Sua tarefa é às ${time}` : "Você tem uma tarefa agora",
+      body: body ?? (time ? `Sua tarefa é às ${time}` : "Você tem uma tarefa agora"),
       icon: "/icons/icon-192.png",
       badge: "/icons/badge-96.png",
       // tag = id da tarefa: reenvio do mesmo alerta substitui a notificação em vez de empilhar
-      tag: data.taskId || "dailify-alert",
-      data: { taskId: data.taskId },
+      tag: data.tag || data.taskId || "dailify-alert",
+      data: { taskId: data.taskId, url: data.url },
     }),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  // Only the server's https permalink opens outside the app.
+  const url = event.notification.data && event.notification.data.url;
+  if (typeof url === "string" && url.startsWith("https://")) {
+    event.waitUntil(self.clients.openWindow(url));
+    return;
+  }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
       // Reaproveita uma aba já aberta; abrir outra a cada notificação enche o navegador do usuário.

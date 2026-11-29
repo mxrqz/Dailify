@@ -12,6 +12,7 @@ const { useOnline, api, toast } = vi.hoisted(() => ({
     connectIntegration: vi.fn(),
     disconnectIntegration: vi.fn(),
     revokeReadGrant: vi.fn(),
+    setSlackNotify: vi.fn(),
   },
   toast: { error: vi.fn(), success: vi.fn() },
 }));
@@ -81,6 +82,37 @@ describe("<Integrations>", () => {
     await userEvent.click(await screen.findByRole("switch", { name: t.readAlways }));
     expect(api.revokeReadGrant).toHaveBeenCalledWith("google-calendar");
     await waitFor(() => expect(screen.queryByRole("switch", { name: t.readAlways })).toBeNull());
+  });
+
+  it("a connected Slack switches DM notices off and rolls back with a toast on failure", async () => {
+    api.setSlackNotify.mockResolvedValueOnce({});
+    api.setSlackNotify.mockResolvedValueOnce({
+      error: { message: "x", offline: false, status: 500 },
+    });
+    api.getIntegrations.mockResolvedValue({
+      integrations: [
+        { ...GCAL, connected: true, status: "active" },
+        { ...GCAL, provider: "slack", connected: true, status: "active", notify: true },
+      ],
+    });
+    render(
+      <MemoryRouter>
+        <Integrations />
+      </MemoryRouter>,
+    );
+
+    const toggle = await screen.findByRole("switch", { name: t.slackNotify });
+    expect(screen.getAllByRole("switch", { name: t.slackNotify })).toHaveLength(1);
+    await userEvent.click(toggle);
+    expect(api.setSlackNotify).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"));
+
+    await userEvent.click(toggle);
+    expect(api.setSlackNotify).toHaveBeenLastCalledWith(true);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(t.slackNotifyError, expect.anything()),
+    );
+    expect(toggle).toHaveAttribute("aria-checked", "false");
   });
 
   it("conectado: o que ficou só na Agenda vira recado no card", async () => {
