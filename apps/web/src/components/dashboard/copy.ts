@@ -436,6 +436,9 @@ export const copy = {
     readAlways: "A Mew lê sem perguntar",
     readAlwaysHint: "Desligue pra ela pedir antes de ler",
     readAlwaysError: "Não foi possível desligar",
+    slackNotify: "Avisar DMs e menções",
+    slackNotifyHint: "Notificação do Slack pelo app, sem gastar créditos",
+    slackNotifyError: "Não foi possível mudar o aviso do Slack",
   },
 
   calendar: {

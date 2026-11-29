@@ -39,6 +39,7 @@ import {
   disconnectIntegration,
   getIntegrations,
   revokeReadGrant,
+  setSlackNotify,
 } from "@/functions/api";
 import { fill } from "@/functions/functions";
 import { useCalendarDefault } from "@/hooks/useCalendarDefault";
@@ -221,6 +222,14 @@ function ProviderCard({
     toast.error(t.readAlwaysError, { description: error.message });
   };
 
+  const notify = async (enabled: boolean) => {
+    patchIntegration(id, { notify: enabled });
+    const { error } = await setSlackNotify(enabled);
+    if (!error) return;
+    patchIntegration(id, { notify: !enabled });
+    toast.error(t.slackNotifyError, { description: error.message });
+  };
+
   const status = statuses?.find((s) => s.provider === id);
   const calendar = id === GCAL;
   const connected = active(status);
@@ -317,6 +326,20 @@ function ProviderCard({
       }
     >
       {calendar && connected && <CalendarDefaultRow />}
+      {id === "slack" && connected && (
+        <ListRow
+          label={t.slackNotify}
+          sublabel={t.slackNotifyHint}
+          trailing={
+            <Switch
+              checked={status?.notify !== false}
+              aria-label={t.slackNotify}
+              disabled={!online}
+              onCheckedChange={(on) => void notify(on)}
+            />
+          }
+        />
+      )}
       {connected && status?.readAlways && (
         <ListRow
           label={t.readAlways}

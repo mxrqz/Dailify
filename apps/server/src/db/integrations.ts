@@ -10,6 +10,7 @@ import {
   type Task,
 } from "@dailify/shared";
 import { addExdatesStatement, getTask, insertStatement, rowToTask, type TaskRow } from "./tasks";
+import { roleOf } from "./user";
 
 export interface ConnectionRow {
   provider: string;
@@ -19,12 +20,13 @@ export interface ConnectionRow {
   tokens: string;
   status: string;
   skipped: number;
+  notify: number;
 }
 
 export async function listConnections(db: D1Database, userId: string): Promise<ConnectionRow[]> {
   const { results } = await db
     .prepare(
-      `SELECT provider, account_id, account_email, scopes, tokens, status, skipped
+      `SELECT provider, account_id, account_email, scopes, tokens, status, skipped, notify
        FROM integration_connections WHERE user_id=?`,
     )
     .bind(userId)
@@ -57,7 +59,7 @@ export async function getConnection(
 ): Promise<ConnectionRow | null> {
   return db
     .prepare(
-      `SELECT provider, account_id, account_email, scopes, tokens, status, skipped
+      `SELECT provider, account_id, account_email, scopes, tokens, status, skipped, notify
        FROM integration_connections WHERE user_id=? AND provider=?`,
     )
     .bind(userId, provider)
@@ -126,6 +128,59 @@ export async function markRevoked(
     )
     .bind(now, userId, provider)
     .run();
+}
+
+/** The card's "Avisar DMs e menções" switch; false = no connection of that provider. */
+export async function setNotify(
+  db: D1Database,
+  userId: string,
+  provider: ProviderId,
+  on: boolean,
+  now: number,
+): Promise<boolean> {
+  const res = await db
+    .prepare(
+      `UPDATE integration_connections SET notify=?, updated_at=? WHERE user_id=? AND provider=?`,
+    )
+    .bind(on ? 1 : 0, now, userId, provider)
+    .run();
+  return res.meta.changes > 0;
+}
+
+/** Cross-user: who an event is for, by Slack `team:user`. Active, switched on, with the plan. */
+export async function listSlackRecipients(
+  db: D1Database,
+  accountIds: string[],
+): Promise<{ userId: string; accountId: string; host: string | null; plan: Role }[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT c.user_id, c.account_id, c.account_email, u.plan FROM integration_connections c
+       LEFT JOIN "user" u ON u.id=c.user_id
+       WHERE c.provider='slack' AND c.status='active' AND c.notify=1
+         AND c.account_id IN (SELECT value FROM json_each(?))`,
+    )
+    .bind(JSON.stringify(accountIds))
+    .all<{ user_id: string; account_id: string; account_email: string | null; plan: unknown }>();
+  return results.map((r) => ({
+    userId: r.user_id,
+    accountId: r.account_id,
+    host: r.account_email,
+    plan: roleOf(r.plan),
+  }));
+}
+
+const EVENT_TTL = 60 * 60 * 1000;
+
+/** First delivery of a Slack `event_id` wins; its retries (within the hour) don't. Sweeps too. */
+export async function claimSlackEvent(db: D1Database, eventId: string, now: number) {
+  // One round trip, not atomicity: a sweep without the claim (or the reverse) is harmless.
+  const [, insert] = await db.batch([
+    db.prepare(`DELETE FROM slack_events WHERE at<=?`).bind(now - EVENT_TTL),
+    db
+      .prepare(`INSERT INTO slack_events (event_id, at) VALUES (?, ?) ON CONFLICT DO NOTHING`)
+      .bind(eventId, now),
+  ]);
+  return insert.meta.changes > 0;
 }
 
 export async function deleteConnection(

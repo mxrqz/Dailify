@@ -428,6 +428,15 @@ export async function revokeReadGrant(provider: ProviderId): Promise<{ error?: A
   return { error };
 }
 
+/** The Slack card's "Avisar DMs e menções": DMs and mentions become a push. */
+export async function setSlackNotify(enabled: boolean): Promise<{ error?: ApiError }> {
+  const { error } = await request<never>("/integrations/slack/notify", {
+    method: "PATCH",
+    body: JSON.stringify({ enabled }),
+  });
+  return { error };
+}
+
 /** 409 com `code`: `reconnect` (sem conexão ativa) ou `already_linked`. */
 export async function createCalendarEvent(
   taskId: string,

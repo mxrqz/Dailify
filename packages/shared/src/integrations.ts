@@ -59,6 +59,8 @@ export interface IntegrationStatus {
   skipped?: number;
   /** Google connected without the Tasks scope (older connections): reconnecting imports them. */
   tasksMissing?: true;
+  /** Slack only: DMs and mentions become a push (`PATCH /integrations/slack/notify`). */
+  notify?: boolean;
 }
 
 /** Tarefa <-> objeto externo (`integration_links`). */

@@ -53,6 +53,8 @@ export interface Env {
   GOOGLE_CLIENT_SECRET: string;
   SLACK_CLIENT_ID: string;
   SLACK_CLIENT_SECRET: string;
+  // Signs Slack's Events API calls (POST /webhooks/slack); empty = that endpoint answers 503.
+  SLACK_SIGNING_SECRET: string;
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
   // Cifra os tokens de integração em repouso (integrations/crypto.ts): base64 de 32 bytes.
