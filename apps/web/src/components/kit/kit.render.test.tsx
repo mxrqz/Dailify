@@ -144,6 +144,11 @@ describe("Refraction", () => {
     unmount();
 
     vi.stubGlobal("navigator", { userAgentData: { brands: [{ brand: "Chromium" }] } });
+    // setup.ts answers every media query false: a touch screen keeps the plain glass.
+    render(<Refraction />).unmount();
+    expect(html).not.toHaveClass("refract");
+
+    vi.spyOn(window, "matchMedia").mockReturnValue({ ...window.matchMedia(""), matches: true });
     const chromium = render(<Refraction />);
     expect(html).toHaveClass("refract");
     chromium.unmount();
