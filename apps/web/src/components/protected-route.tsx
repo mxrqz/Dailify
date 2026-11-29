@@ -75,7 +75,7 @@ export default function ProtectedRoute({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onHidden = () => {
       // Leaving the app is when its alarms must match the server: the worker runs only hourly.
-      if (document.visibilityState === "hidden") refreshReminders();
+      if (document.visibilityState === "hidden") refreshReminders("hidden");
     };
     document.addEventListener("visibilitychange", onHidden);
     return () => document.removeEventListener("visibilitychange", onHidden);
@@ -96,6 +96,8 @@ export default function ProtectedRoute({ children }: { children: ReactNode }) {
       if (dropped) toast.error(fill(copy.sync.dropped, { n: dropped }));
       void loadSettings();
       const error = await pullTasks();
+      // Boot and every revalidation: the queue just landed, so the feed matches the server.
+      refreshReminders("pull");
       if (error) reportLoadError(error, Boolean(tasksSnapshot().dated?.length));
     } catch {
       reportLoadError(undefined, false);
