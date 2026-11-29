@@ -129,6 +129,7 @@ const patchBody = (e: GoogleEvent) => ({
   recurrence: e.recurrence ?? null,
   extendedProperties: e.extendedProperties,
   conferenceData: e.conferenceData ?? null,
+  reminders: e.reminders,
 });
 
 /**
@@ -183,7 +184,8 @@ async function withoutLinkedInstances(ctx: Ctx, link: StoredLink, task: Task, tz
 }
 
 // Evento que a Mewki não criou é da pessoa: só a agenda dele (título, horário, regra) e a sala do
-// Meet, que a pessoa troca pela Mewki, são nossas.
+// Meet, que a pessoa troca pela Mewki, são nossas. Never `reminders`: an imported event's alert
+// follows Google's, and a merged duplicate's reminders stay its owner's.
 const FOREIGN_KEYS = new Set(["summary", "start", "end", "recurrence", "conferenceData"]);
 
 /**

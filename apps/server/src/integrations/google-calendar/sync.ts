@@ -70,6 +70,8 @@ interface Remote {
   declined: boolean;
   /** Convite que só o organizador muda: a Mewki nunca manda PATCH. */
   readonly: boolean;
+  /** Minutes before the start: the reminder an imported timed event's alert follows. */
+  reminder?: number;
 }
 
 const when = (raw: unknown): When | undefined =>
@@ -77,7 +79,27 @@ const when = (raw: unknown): When | undefined =>
     ? { date: text(raw, "date"), dateTime: text(raw, "dateTime"), timeZone: text(raw, "timeZone") }
     : undefined;
 
-function read(raw: unknown): Remote | null {
+const remindersOf = (raw: unknown): { method?: string; minutes: number }[] =>
+  Array.isArray(raw)
+    ? raw.flatMap((r) => {
+        const minutes = field(r, "minutes");
+        return typeof minutes === "number" ? [{ method: text(r, "method"), minutes }] : [];
+      })
+    : [];
+
+/**
+ * The earliest of the event's reminders (the calendar's defaults under `useDefault`), popups over
+ * e-mails, which still become a notification here; none = no alert.
+ */
+function reminderOf(raw: unknown, defaults: unknown): number | undefined {
+  const own = field(raw, "reminders");
+  const all = remindersOf(field(own, "useDefault") === false ? field(own, "overrides") : defaults);
+  const popups = all.filter((r) => r.method === "popup");
+  const picked = popups.length ? popups : all;
+  return picked.length ? Math.max(...picked.map((r) => r.minutes)) : undefined;
+}
+
+function read(raw: unknown, defaults: unknown): Remote | null {
   const id = text(raw, "id");
   if (!id) return null;
   const recurrence = field(raw, "recurrence");
@@ -106,6 +128,7 @@ function read(raw: unknown): Remote | null {
       organizer !== undefined &&
       field(organizer, "self") !== true &&
       field(raw, "guestsCanModify") !== true,
+    reminder: reminderOf(raw, defaults),
   };
 }
 
@@ -120,6 +143,8 @@ interface Mapped {
   end: number;
   /** Dia inteiro: o dia, pra montar o lembrete-âncora da tarefa Sem data. */
   day?: { year: number; month: number; day: number };
+  /** Google's reminder on a timed event. */
+  alert?: number;
 }
 
 const ymd = (date: string) => {
@@ -186,6 +211,7 @@ function toFields(ev: Remote, timeZone: string): Mapped | null {
     exdates: series.exdates ?? [],
     links,
     end,
+    alert: ev.reminder === undefined ? undefined : start - ev.reminder * 60_000,
   };
 }
 
@@ -207,6 +233,17 @@ function alertFor(task: Task, mapped: Mapped, timeZone: string): number | undefi
   return task.alert === undefined ? undefined : task.alert + (mapped.fields.date - task.date);
 }
 
+/** An imported timed event's alert is Google's reminder; any other keeps Mewki's (`alertFor`). */
+function nextAlert(
+  task: Task | undefined,
+  mapped: Mapped,
+  timeZone: string,
+  imported: boolean,
+): number | undefined {
+  if (imported && !mapped.day) return mapped.alert;
+  return task ? alertFor(task, mapped, timeZone) : mapped.day && mapped.fields.date;
+}
+
 /** Uma passada: o que todas as etapas compartilham. */
 interface Pass {
   db: D1Database;
@@ -214,6 +251,8 @@ interface Pass {
   zone: string;
   now: number;
   cutoff: number;
+  /** Relê tudo desde o corte, sem syncToken. */
+  full: boolean;
   imported: number;
   skipped: number;
   /** Candidatas a duplicata, lidas uma vez por passada e só se alguém for importado. */
@@ -230,12 +269,20 @@ const addExdate = (s: Pass, taskId: string, at: number) =>
 
 /** LWW: Google mais novo aplica; a Mewki mais nova ganha e o vínculo fica `stale` (o reenvio). */
 async function update(s: Pass, ev: Remote, link: SyncLink): Promise<void> {
-  if (link.remoteUpdated !== null && ev.updated <= link.remoteUpdated) return; // eco do próprio PATCH
+  const echo = link.remoteUpdated !== null && ev.updated <= link.remoteUpdated;
+  if (echo && !(s.full && link.imported)) return; // eco do próprio PATCH
   const task = await getTask(s.db, s.userId, link.taskId);
   if (!task) return dropTasks(s.db, s.userId, [link.taskId]);
   const tz = zoneOf(s, ev);
   const mapped = toFields(ev, tz);
   if (!mapped) return; // a regra deixou de caber: a tarefa fica como estava
+  if (echo) {
+    // Backfill (migration 0028): an import from before reminders were read only gains a missing alert.
+    const alert = nextAlert(task, mapped, tz, true);
+    if (task.alert === undefined && alert !== undefined)
+      await updateTask(s.db, s.userId, task.id, { alert, updatedAt: task.updatedAt });
+    return;
+  }
   const state = {
     remoteUpdated: ev.updated,
     readonly: ev.readonly,
@@ -249,7 +296,7 @@ async function update(s: Pass, ev: Remote, link: SyncLink): Promise<void> {
   await updateTask(s.db, s.userId, task.id, {
     ...mapped.fields,
     duration: mapped.day ? task.duration : mapped.fields.duration,
-    alert: alertFor(task, mapped, tz),
+    alert: nextAlert(task, mapped, tz, link.imported),
     // A sala é a do evento: Meet trocado ou tirado lá não deixa o antigo pra trás aqui.
     links: withLinks(
       task.links?.filter((l) => !meetLink([l])),
@@ -283,7 +330,7 @@ async function create(
     ...mapped.fields,
     id,
     // A ocorrência solta herda o lembrete da série, deslocado pro dia dela.
-    alert: opts.base ? alertFor(opts.base, mapped, tz) : mapped.day && mapped.fields.date,
+    alert: nextAlert(opts.base, mapped, tz, opts.imported),
     links: withLinks(undefined, mapped.links),
     completed: [],
     exdates: mapped.exdates.length ? mapped.exdates : undefined,
@@ -386,8 +433,9 @@ class Gone extends Error {}
 async function list(
   ctx: Ctx,
   query: Record<string, string>,
-): Promise<{ items: unknown[]; syncToken?: string; done: boolean }> {
+): Promise<{ items: unknown[]; defaults: unknown; syncToken?: string; done: boolean }> {
   const items: unknown[] = [];
+  let defaults: unknown;
   let pageToken: string | undefined;
   for (let page = 0; page < MAX_PAGES; page++) {
     const params = new URLSearchParams({
@@ -402,12 +450,14 @@ async function list(
     if (!res.ok)
       throw new Error(`Google Agenda ${res.status}: ${await res.text().catch(() => "")}`);
     const body: unknown = await res.json();
+    // The calendar's reminders, which every `useDefault` event in the list takes.
+    defaults ??= field(body, "defaultReminders");
     const got = field(body, "items");
     if (Array.isArray(got)) items.push(...got);
     pageToken = text(body, "nextPageToken");
-    if (!pageToken) return { items, syncToken: text(body, "nextSyncToken"), done: true };
+    if (!pageToken) return { items, defaults, syncToken: text(body, "nextSyncToken"), done: true };
   }
-  return { items, done: false };
+  return { items, defaults, done: false };
 }
 
 /**
@@ -445,8 +495,11 @@ export async function syncCalendar(
   }
 
   const zone = (await getSettings(env.DB, userId)).timeZone ?? "UTC";
-  const s: Pass = { db: env.DB, userId, zone, now, cutoff, imported: 0, skipped: 0 };
-  const events = listed.items.map(read).filter((e): e is Remote => e !== null);
+  const s: Pass = { db: env.DB, userId, zone, now, cutoff, full, imported: 0, skipped: 0 };
+  const { defaults } = listed;
+  const events = listed.items
+    .map((raw) => read(raw, defaults))
+    .filter((e): e is Remote => e !== null);
   // Séries antes das ocorrências: a exceção precisa do vínculo da mestra, que pode vir depois.
   events.sort((a, b) => Number(!!a.recurringEventId) - Number(!!b.recurringEventId));
   for (const ev of events) await apply(s, ev);

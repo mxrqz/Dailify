@@ -24,7 +24,20 @@ export interface GoogleEvent {
   recurrence?: string[];
   extendedProperties: { private: { mewkiTaskId: string } };
   conferenceData?: Conference;
+  reminders: Reminders;
 }
+
+/**
+ * A timed event carries the task's alert (none = no reminder); all-day keeps the calendar's. The
+ * empty `overrides` clears a timed one's, since PATCH merges objects.
+ */
+interface Reminders {
+  useDefault: boolean;
+  overrides: { method: "popup"; minutes: number }[];
+}
+
+// Google's ceiling for a reminder: 4 weeks before the start.
+const REMINDER_MAX_MINUTES = 40_320;
 
 const HANGOUTS_MEET = { type: "hangoutsMeet" } as const;
 
@@ -84,6 +97,7 @@ export function toEvent(task: Task, timeZone: string, opts: { meet: boolean }): 
   let start: When;
   let end: When;
   let startParts: ZonedParts;
+  let reminders: Reminders = { useDefault: true, overrides: [] };
   if (slot.allDay) {
     startParts = slot.day;
     const next = new Date(Date.UTC(slot.day.year, slot.day.month, slot.day.day + slot.days));
@@ -93,6 +107,15 @@ export function toEvent(task: Task, timeZone: string, opts: { meet: boolean }): 
     startParts = zonedParts(slot.start, timeZone);
     start = { dateTime: isoWallTime(startParts), timeZone };
     end = { dateTime: isoWallTime(zonedParts(slot.end, timeZone)), timeZone };
+    const minutes =
+      task.alert === undefined ? undefined : Math.round((slot.start - task.alert) / 60_000);
+    reminders = {
+      useDefault: false,
+      overrides:
+        minutes === undefined
+          ? []
+          : [{ method: "popup", minutes: Math.min(Math.max(minutes, 0), REMINDER_MAX_MINUTES) }],
+    };
   }
 
   const id = eventId(task.id);
@@ -110,6 +133,7 @@ export function toEvent(task: Task, timeZone: string, opts: { meet: boolean }): 
     end,
     ...(recurrence && { recurrence }),
     extendedProperties: { private: { mewkiTaskId: task.id } },
+    reminders,
     // Já tem Meet/Zoom: ele vira o local e não nasce uma segunda sala; o Meet também é a sala.
     ...(meet
       ? { conferenceData: existingMeet(meet) }

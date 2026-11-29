@@ -108,6 +108,24 @@ export const existing = {
   extendedProperties: { private: { other: "app" } },
 };
 
+// `events.list` top level: the calendar's reminders, which `useDefault` events take.
+export const defaultReminders = [
+  { method: "email", minutes: 60 },
+  { method: "popup", minutes: 10 },
+];
+
+// An event's own `reminders`: the earliest popup is 30 min; e-mail only; none at all.
+export const remindersOverride = {
+  useDefault: false,
+  overrides: [
+    { method: "popup", minutes: 5 },
+    { method: "popup", minutes: 30 },
+    { method: "email", minutes: 1440 },
+  ],
+};
+export const remindersEmail = { useDefault: false, overrides: [{ method: "email", minutes: 120 }] };
+export const remindersNone = { useDefault: false };
+
 export const TASKS = "https://tasks.googleapis.com/tasks/v1";
 
 export const tasklists = {

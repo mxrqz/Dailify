@@ -25,6 +25,11 @@ class ConfigureArgs {
   lateinit var token: String
 }
 
+@InvokeArg
+class RefreshArgs {
+  var trigger: String = "web"
+}
+
 @TauriPlugin(permissions = [Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = NOTIFICATIONS)])
 class RemindersPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
@@ -34,9 +39,11 @@ class RemindersPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve()
   }
 
+  // `hidden` waits 3 s for a task write still in flight; after a pull the writes have landed.
   @Command
   fun refresh(invoke: Invoke) {
-    Reminders.refresh(activity)
+    val trigger = invoke.parseArgs(RefreshArgs::class.java).trigger
+    Reminders.refresh(activity, trigger, if (trigger == "hidden") 3 else 0)
     invoke.resolve()
   }
 

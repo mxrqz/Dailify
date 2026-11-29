@@ -28,9 +28,12 @@ export const openBatterySettings = () => call<void>("battery");
 /** Android's default digital assistant picker, where the user chooses (or drops) Mewki. */
 export const openAssistantSettings = () => call<void>("assistant");
 
-/** Fire-and-forget: re-reads the feed in the background (a no-op when not configured). */
-export function refreshReminders(): void {
-  if (nativeReminders()) void call("refresh").catch(() => undefined);
+/**
+ * Fire-and-forget: the app re-reads the feed itself, not through a deferrable background job (a
+ * no-op when not configured). `hidden` waits a moment for a task write still in flight.
+ */
+export function refreshReminders(trigger: "hidden" | "pull"): void {
+  if (nativeReminders()) void call("refresh", { trigger }).catch(() => undefined);
 }
 
 /** Drops this device's alarms and feed token (the server revokes it with the session). */
