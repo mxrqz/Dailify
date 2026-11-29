@@ -17,7 +17,7 @@ class Notice extends Error {}
 
 type Person = { id: string; label: string; names: string[] };
 
-async function call(
+export async function call(
   ctx: Ctx,
   method: string,
   params: Record<string, string>,
@@ -42,7 +42,7 @@ async function call(
 }
 
 const records = (v: unknown) => (Array.isArray(v) ? v.filter(isRecord) : []);
-const str = (v: unknown) => (typeof v === "string" ? v : "");
+export const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 // ponytail: one page of 200 people and 200 conversations; page with `cursor` for bigger workspaces.
 async function people(ctx: Ctx): Promise<Person[]> {

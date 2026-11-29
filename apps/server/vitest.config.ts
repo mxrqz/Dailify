@@ -93,6 +93,7 @@ export default defineConfig({
             GOOGLE_CLIENT_SECRET: "test-google-secret",
             SLACK_CLIENT_ID: "test-slack-client",
             SLACK_CLIENT_SECRET: "test-slack-secret",
+            SLACK_SIGNING_SECRET: "test-slack-signing-secret",
             GITHUB_CLIENT_ID: "test-github-client",
             GITHUB_CLIENT_SECRET: "test-github-secret",
             TOKEN_KEY_V1: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",

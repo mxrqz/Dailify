@@ -28,6 +28,7 @@ import {
   listStale,
   listTaskLinks,
   mergeDuplicate,
+  setNotify,
   upsertConnection,
   type ConnectionRow,
 } from "../db/integrations";
@@ -48,6 +49,7 @@ import { createEvent, replaceMeet } from "../integrations/google-calendar";
 import { syncIfDue } from "../integrations/google-calendar/sync";
 import { TASKS_SCOPE } from "../integrations/google-calendar/tasks";
 import { channelOwner, stopCalendarWatch } from "../integrations/google-calendar/watch";
+import { notifySlack, verifySlack } from "../integrations/slack/events";
 import { ActionError, type Ctx } from "../integrations/types";
 
 const STATE_TTL = 10 * 60 * 1000;
@@ -101,6 +103,7 @@ function statusOf(
     ...(flags.readonly?.length && { readonly: flags.readonly }),
     ...(flags.readAlways && { readAlways: true }),
     ...(row.skipped > 0 && { skipped: row.skipped }),
+    ...(id === "slack" && { notify: row.notify === 1 }),
     ...(id === "google-calendar" &&
       !row.scopes.split(/\s+/).includes(TASKS_SCOPE) && { tasksMissing: true }),
   };
@@ -317,6 +320,44 @@ integrations.post("/webhooks/google-calendar", async (c) => {
   if (c.req.header("x-goog-resource-state") === "exists")
     c.executionCtx.waitUntil(syncIfDue(c.env, userId));
   return c.body(null, 204);
+});
+
+// Slack's Events API: public, signed with the app's signing secret. Slack wants a 2xx within 3 s
+// or it retries, so the push goes out in the background (deduped by event_id in `notifySlack`).
+integrations.post("/webhooks/slack", async (c) => {
+  const secret = c.env.SLACK_SIGNING_SECRET;
+  if (!secret) return fail(c, 503, "Slack events not configured");
+  const raw = await c.req.text();
+  const signed = await verifySlack(
+    secret,
+    c.req.header("x-slack-request-timestamp") ?? "",
+    c.req.header("x-slack-signature") ?? "",
+    raw,
+    Date.now(),
+  );
+  if (!signed) return fail(c, 401, "Bad signature");
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return fail(c, 400, "Invalid JSON");
+  }
+  if (isRecord(body) && body.type === "url_verification")
+    return c.json({ challenge: typeof body.challenge === "string" ? body.challenge : "" });
+  c.executionCtx.waitUntil(
+    notifySlack(c.env, body).catch((err: unknown) => console.error("slack event failed", err)),
+  );
+  return c.body(null, 200);
+});
+
+// The Slack card's "Avisar DMs e menções". Only D1, so no plan gate (the webhook checks the plan).
+integrations.patch("/integrations/slack/notify", async (c) => {
+  const body = await readJson(c);
+  const enabled = isRecord(body) ? body.enabled : undefined;
+  if (typeof enabled !== "boolean") return fail(c, 400, "enabled must be a boolean");
+  return (await setNotify(c.env.DB, c.get("userId"), "slack", enabled, Date.now()))
+    ? c.body(null, 204)
+    : fail(c, 404, "Slack is not connected");
 });
 
 // Sem gate de plano: quem perdeu o plano ainda precisa conseguir desconectar. As tarefas ficam,
