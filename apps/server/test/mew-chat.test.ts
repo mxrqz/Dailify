@@ -175,6 +175,33 @@ describe("POST /mew/chat", () => {
     });
   });
 
+  it("gives created tasks a reminder: 10 min before by default, the asked one exactly", async () => {
+    userId = "mw-alert";
+    await consent(userId);
+    const when = `${localDay(2)}T10:00:00`;
+    aiReturns({
+      intent: "propose",
+      proposals: [
+        {
+          action: "create",
+          ids: [],
+          date: null,
+          tasks: [
+            gptTask({ title: "Padrão", date: when, alert: null }),
+            gptTask({ title: "Exato", date: when, alert: "25m" }),
+            gptTask({ title: "Nenhum", date: when, alert: "off" }),
+          ],
+        },
+        { action: "event", ids: [], date: null, tasks: [gptTask({ date: when, alert: "1h" })] },
+      ],
+    });
+
+    const body = await (await chat({ text: "dentista depois de amanhã às 10h" })).json<MewReply>();
+    const [create, event] = confirms(body.blocks);
+    expect(create.after.map((t) => t.alert)).toEqual([local(2, 9, 50), local(2, 9, 35), undefined]);
+    expect(event.after[0].alert).toBe(local(2, 9));
+  });
+
   it("manda a agenda no prompt, o histórico e a imagem; nada de store", async () => {
     userId = "mw-prompt";
     await consent(userId);

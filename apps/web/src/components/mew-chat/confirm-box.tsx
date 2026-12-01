@@ -21,6 +21,7 @@ import {
 import { clockAt } from "@/functions/date-label";
 import { buildEdit } from "@/functions/edit-input";
 import { fill, getCompletionDate } from "@/functions/functions";
+import { reminderLabel } from "@/functions/reminder-label";
 import { fromDateInput, zoned } from "@/functions/zone";
 import { haptic } from "@/lib/haptics";
 import { cn } from "@/lib/utils";
@@ -41,6 +42,10 @@ const dayOf = (task: Task) => (task.undated ? copy.undated.title : dayName(task.
 /** "sexta-feira · 10:00". */
 const whenOf = (task: Task, hour12: boolean) =>
   task.undated ? dayOf(task) : `${dayOf(task)} · ${clockAt(task.date, hour12)}`;
+
+/** "sexta-feira · 10:00 · Lembrete 10 min antes": a new task's line in the box. */
+const planOf = (task: Task, hour12: boolean) =>
+  [whenOf(task, hour12), reminderLabel(task, hour12)].filter(Boolean).join(" · ");
 
 /** A task as the agenda shows it; `meta` replaces the day line. */
 export function Row({ task, meta, onOpen }: { task: Task; meta?: ReactNode; onOpen?: () => void }) {
@@ -175,14 +180,21 @@ export function ConfirmBody({
                       className="min-w-0 bg-transparent text-body font-semibold outline-none"
                     />
                   ) : (
-                    <span className="text-subhead font-medium">{task.title}</span>
+                    <>
+                      <span className="text-subhead font-medium">{task.title}</span>
+                      {task.alert !== undefined && (
+                        <span className="text-footnote text-ink-secondary tabular-nums">
+                          {reminderLabel(task, hour12)}
+                        </span>
+                      )}
+                    </>
                   )}
                   {action === "create" && (
                     <button
                       type="button"
                       aria-label={fill(b.editDraft, {
                         title: task.title,
-                        when: whenOf(task, hour12),
+                        when: planOf(task, hour12),
                       })}
                       onClick={() => {
                         setEditing(task.id);
@@ -191,7 +203,7 @@ export function ConfirmBody({
                       }}
                       className="relative flex items-center gap-1 self-start rounded-xs text-footnote text-ink-secondary tabular-nums hit-target focus-ring"
                     >
-                      {whenOf(task, hour12)}
+                      {planOf(task, hour12)}
                       <PencilIcon aria-hidden="true" className="size-3" />
                     </button>
                   )}
@@ -218,7 +230,9 @@ export function ConfirmBody({
                     ) : action === "event" ? (
                       <>
                         <CalendarBadge />
-                        <span>{dayOf(task)}</span>
+                        <span className="truncate">
+                          {[dayOf(task), reminderLabel(task, hour12)].filter(Boolean).join(" · ")}
+                        </span>
                       </>
                     ) : undefined
                   }

@@ -82,6 +82,8 @@ export const copy = {
     hours: "{h}h{m}",
     reminderOnTime: "Lembrete na hora",
     reminderBefore: "Lembrete {n} antes",
+    // An alert on another day than the task, or an undated task's: "Lembrete Seg, 30 nov · 20:00".
+    reminderAt: "Lembrete {day} · {time}",
     meet: "Meet",
     noDate: "Sem data",
     withTasks: "{day}, com tarefas",
