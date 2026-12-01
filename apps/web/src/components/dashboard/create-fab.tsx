@@ -10,8 +10,11 @@ import { INPUT_ID } from "@/components/mew-chat/chat-input";
 import { MewChat } from "@/components/mew-chat/mew-chat";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { useEffectEvent } from "@/hooks/useEffectEvent";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { DESKTOP } from "@/consts/media";
+
+const focusText = () => document.getElementById(COMPOSER_TEXT_ID)?.focus();
 
 interface CreateFabProps {
   /** `false`: não criou — a folha reabre com o texto. */
@@ -77,12 +80,18 @@ export function CreateFab({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [desktop]);
 
+  // A frame after the Dialog opens, past the calendar popover handing focus back. The sheet
+  // focuses once its slide ends (`onOpened`): a keyboard rising mid-slide resized the WebView.
+  const focusSoon = useEffectEvent(() => {
+    if (!shell) return;
+    const frame = requestAnimationFrame(focusText);
+    return () => cancelAnimationFrame(frame);
+  });
+
   useEffect(() => {
     if (!day) return;
     setOpen(true);
-    // Depois do frame: a folha ainda está montando e o popover do calendário acabou de fechar.
-    const frame = requestAnimationFrame(() => document.getElementById(COMPOSER_TEXT_ID)?.focus());
-    return () => cancelAnimationFrame(frame);
+    return focusSoon();
   }, [day]);
 
   useEffect(() => {
@@ -93,8 +102,7 @@ export function CreateFab({
     if (!text) return;
     setRetry(text);
     setOpen(true);
-    const frame = requestAnimationFrame(() => document.getElementById(COMPOSER_TEXT_ID)?.focus());
-    return () => cancelAnimationFrame(frame);
+    return focusSoon();
   }, [text]);
 
   const changeOpen = (next: boolean) => {
@@ -131,7 +139,7 @@ export function CreateFab({
 
   const focusField = (event: Event) => {
     event.preventDefault();
-    document.getElementById(COMPOSER_TEXT_ID)?.focus();
+    focusText();
   };
 
   return (
@@ -154,7 +162,8 @@ export function CreateFab({
             side="bottom"
             showCloseButton={false}
             aria-describedby={undefined}
-            onOpenAutoFocus={focusField}
+            onOpenAutoFocus={(event) => event.preventDefault()}
+            onOpened={focusText}
             className="px-5"
           >
             <SheetTitle className="sr-only">{label}</SheetTitle>

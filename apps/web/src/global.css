@@ -470,6 +470,45 @@
 @utility scroll-mt-bar {
   scroll-margin-top: calc(--spacing(16) + env(safe-area-inset-top));
 }
+/* The bottom sheet's and the drawer's slide (sheet.tsx): transform only. tailwindcss-animate's
+   `enter`/`exit` also animate opacity 1→1, one more render surface on every frame. */
+@utility sheet-slide-bottom {
+  &[data-state="open"] {
+    animation-name: sheet-in-bottom;
+  }
+  &[data-state="closed"] {
+    animation-name: sheet-out-bottom;
+  }
+}
+@utility sheet-slide-left {
+  &[data-state="open"] {
+    animation-name: sheet-in-left;
+  }
+  &[data-state="closed"] {
+    animation-name: sheet-out-left;
+  }
+}
+@keyframes sheet-in-bottom {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+}
+@keyframes sheet-out-bottom {
+  to {
+    transform: translate3d(0, 100%, 0);
+  }
+}
+@keyframes sheet-in-left {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+@keyframes sheet-out-left {
+  to {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
 /* Page changes (`TransitionRoutes`): a short cross-fade; unchanged chrome stays put. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
@@ -607,9 +646,11 @@
   }
 
   /* Moving (sheet.tsx sets it during a drag or its enter/exit): no blur, near-opaque instead. A
-     blurred panel in motion re-filters everything behind it every frame. */
-  &[data-moving] {
-    --glass: var(--glass-solid);
+     blurred panel in motion re-filters everything behind it every frame. `data-solid` keeps a
+     panel so at rest. The color itself, not `--glass`: an inherited var restyles the subtree. */
+  &[data-moving],
+  &[data-solid] {
+    background-color: var(--glass-solid);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -661,6 +702,13 @@
     backdrop-filter: none;
   }
 
+  /* Under a modal sheet (Radix's scroll lock marks the body) the scrim hides it, and its fade
+     re-ran this filter chain every frame. */
+  body[data-scroll-locked] &::before {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
   @media (prefers-reduced-transparency: reduce) {
     &::before {
       -webkit-backdrop-filter: none;
@@ -689,6 +737,12 @@
 
   body {
     @apply bg-canvas text-ink min-h-dvh;
+  }
+
+  /* Radix's scroll lock makes the body `relative`, which relays out the page on every modal open;
+     nothing here is positioned against the body. Layered `!important` beats its unlayered one. */
+  html body[data-scroll-locked] {
+    position: static !important;
   }
 
   /* App, não documento: tocar, arrastar ou dar duplo clique não seleciona nada; só o que se edita.
