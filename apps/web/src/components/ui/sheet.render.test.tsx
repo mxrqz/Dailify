@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 
@@ -97,6 +97,30 @@ describe("<SheetContent side='bottom'>", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("marks the panel as moving during its own enter animation only", () => {
+    const onMove = vi.fn();
+    render(
+      <Sheet open>
+        <SheetContent side="bottom" aria-describedby={undefined} onMove={onMove}>
+          <SheetTitle>Dentista</SheetTitle>
+        </SheetContent>
+      </Sheet>,
+    );
+    // jsdom has no AnimationEvent, so React listens to the webkit-prefixed names.
+    const fire = (el: Element, type: string) => fireEvent(el, new Event(type, { bubbles: true }));
+    const panel = screen.getByRole("dialog");
+    fire(screen.getByRole("heading", { name: "Dentista" }), "webkitAnimationStart");
+    expect(panel).not.toHaveAttribute("data-moving");
+
+    fire(panel, "webkitAnimationStart");
+    expect(panel).toHaveAttribute("data-moving");
+    expect(onMove).toHaveBeenLastCalledWith(true);
+
+    fire(panel, "webkitAnimationEnd");
+    expect(panel).not.toHaveAttribute("data-moving");
+    expect(onMove).toHaveBeenLastCalledWith(false);
   });
 
   it("nem o X (o fechar escondido do arrasto não aparece pra ninguém)", async () => {

@@ -92,10 +92,13 @@ function SheetContent({
   side = "right",
   showCloseButton = true,
   onCloseAutoFocus,
+  onMove,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left";
   showCloseButton?: boolean;
+  /** `true` when the panel starts moving (drag, enter, exit), `false` once it rests. */
+  onMove?: (moving: boolean) => void;
 }) {
   const bottom = side === "bottom";
   // The drawer closes dragged left, the same rule mirrored on x.
@@ -112,6 +115,17 @@ function SheetContent({
   const close = React.useRef<HTMLButtonElement>(null);
   const [flung, setFlung] = React.useState(false);
   const exit = flung ? "data-[state=closed]:ease-out" : "data-[state=closed]:ease-exit";
+  // `.glass[data-moving]` drops the backdrop blur: re-filtering the screen behind a near-full
+  // panel every frame of a drag was the drawer lag on Android. On the node, never a render.
+  const panel = React.useRef<HTMLDivElement>(null);
+  const moving = (on: boolean) => {
+    panel.current?.toggleAttribute("data-moving", on);
+    onMove?.(on);
+  };
+  // Only the panel's own enter/exit keyframes, not the animations inside it.
+  const onPanelAnimation = (on: boolean) => (event: React.AnimationEvent) => {
+    if (event.target === event.currentTarget) moving(on);
+  };
 
   return (
     <SheetPortal>
@@ -127,7 +141,12 @@ function SheetContent({
         {...props}
       >
         <motion.div
+          ref={panel}
           data-slot="sheet-content"
+          // motion owns `onAnimationStart` (its own animations); the capture phase is the DOM event.
+          onAnimationStartCapture={onPanelAnimation(true)}
+          onAnimationEnd={onPanelAnimation(false)}
+          onDragStart={() => moving(true)}
           style={left ? { x: shift } : { y: shift }}
           drag={bottom ? "y" : left && "x"}
           dragControls={controls}
@@ -151,7 +170,10 @@ function SheetContent({
             if (shouldCloseSheet(moved, speed, size.current)) {
               setFlung(true);
               close.current?.click();
-            } else void animate(shift, 0, reduce ? { duration: 0 } : spring.snappy);
+            } else
+              void animate(shift, 0, reduce ? { duration: 0 } : spring.snappy).then(() =>
+                moving(false),
+              );
           }}
           className={cn(
             "glass text-ink fixed z-overlay flex flex-col data-[state=open]:animate-in motion-reduce:animate-none! data-[state=open]:duration-slow data-[state=open]:ease-out data-[state=closed]:animate-out data-[state=closed]:duration-base",

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EllipsisIcon, ImagePlusIcon, PlusIcon, XIcon } from "lucide-react";
 import { motion } from "motion/react";
 import type { Task } from "@dailify/shared";
@@ -53,10 +53,13 @@ export function ChatDrawer({
   credits,
   ...props
 }: Props & { open: boolean; onOpenChange: (open: boolean) => void }) {
+  // The header Mew holds still while the panel moves: each drawn frame would repaint the panel.
+  const [moving, setMoving] = useState(false);
   return (
     <Sheet open={open} onOpenChange={onOpenChange} modal={false}>
       <SheetContent
         side="bottom"
+        onMove={setMoving}
         showCloseButton={false}
         aria-describedby={undefined}
         onOpenAutoFocus={(event) => {
@@ -93,7 +96,7 @@ export function ChatDrawer({
             </DropdownMenuContent>
           </DropdownMenu>
           <div className="flex flex-col items-center">
-            <Mew mood={moodOf(props.messages.at(-1), busy)} className="w-14" />
+            <Mew mood={moodOf(props.messages.at(-1), busy)} paused={moving} className="w-14" />
             <SheetTitle className="sr-only">{t.title}</SheetTitle>
             <p aria-live="polite" className="sr-only">
               {busy ? t.thinking : ""}
@@ -116,9 +119,10 @@ export function ChatDrawer({
 
 /**
  * The thread (messages, empty state, consent card). Mobile, it scrolls under the dock; `panel`
- * (desktop), it fills the side panel's body above the footer input.
+ * (desktop), it fills the side panel's body above the footer input. Memoized: the drawer's
+ * `moving` toggle at a gesture's start must not re-render the whole thread.
  */
-export function ChatLog({
+export const ChatLog = memo(function ChatLog({
   messages,
   dispatch,
   consent,
@@ -135,8 +139,9 @@ export function ChatLog({
   // What was already there when the chat opened shows up as is; only new messages and blocks enter.
   const [initial] = useState(() => new Set(messages.map((m) => m.id)));
 
-  // The only writer of scrollTop: glued to the newest message while it grows (rows opening, morphs),
-  // unless scrolled up. Instant, so it never fights the animation.
+  // The only writer of scrollTop: glued to the newest message while it grows (rows opening, morphs)
+  // or the log itself shrinks (the keyboard opening), unless scrolled up. Instant, so it never
+  // fights the animation. A shrink fires no scroll event, so `pinned` still says where it was.
   useEffect(() => {
     const el = log.current;
     const inner = list.current;
@@ -148,6 +153,7 @@ export function ChatLog({
       if (pinned.current) el.scrollTop = el.scrollHeight;
     });
     observer.observe(inner);
+    observer.observe(el);
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       observer.disconnect();
@@ -194,7 +200,7 @@ export function ChatLog({
       </div>
     </div>
   );
-}
+});
 
 function Empty({
   onPick,
