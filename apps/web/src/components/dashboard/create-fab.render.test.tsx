@@ -54,6 +54,16 @@ const setup = () => {
   return { onSubmit, user: userEvent.setup({ pointerEventsCheck: 0 }) };
 };
 
+// The sheet focuses its field once its slide ends; jsdom has no AnimationEvent, so React listens
+// to the webkit-prefixed name.
+const slid = () =>
+  act(
+    () =>
+      void screen
+        .getByRole("dialog")
+        .dispatchEvent(new Event("webkitAnimationEnd", { bubbles: true })),
+  );
+
 beforeEach(() => {
   localStorage.clear();
   env.desktop = true;
@@ -82,11 +92,13 @@ describe("<CreateFab> mobile", () => {
     env.desktop = false;
   });
 
-  it("o Nova tarefa do chat abre a folha com o campo focado; Cancelar fecha", async () => {
+  it("o Nova tarefa do chat abre a folha e foca o campo quando ela assenta; Cancelar fecha", async () => {
     const { user } = setup();
 
     await user.click(screen.getByRole("button", { name: copy.composer.open }));
     expect(screen.getByRole("dialog", { name: copy.composer.open })).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).not.toHaveFocus();
+    slid();
     expect(screen.getByRole("textbox")).toHaveFocus();
 
     await user.click(screen.getByRole("button", { name: kitCopy.cancel }));
@@ -97,6 +109,7 @@ describe("<CreateFab> mobile", () => {
     const { user, onSubmit } = setup();
 
     await user.click(screen.getByRole("button", { name: copy.composer.open }));
+    slid();
     await user.keyboard("Comprar pão{Enter}");
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -112,6 +125,7 @@ describe("<CreateFab> mobile", () => {
   it("crossing to desktop while open keeps the draft, its chip edit and the focus", async () => {
     const { user } = setup();
     await user.click(screen.getByRole("button", { name: copy.composer.open }));
+    slid();
     await user.keyboard("call de 1h");
     await user.click(
       screen.getByRole("button", { name: fill(copy.composer.editDuration, { value: "1h" }) }),

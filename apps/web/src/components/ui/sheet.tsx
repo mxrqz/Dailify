@@ -91,14 +91,19 @@ function SheetContent({
   children,
   side = "right",
   showCloseButton = true,
+  onOpenAutoFocus,
   onCloseAutoFocus,
   onMove,
+  onOpened,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left";
   showCloseButton?: boolean;
   /** `true` when the panel starts moving (drag, enter, exit), `false` once it rests. */
   onMove?: (moving: boolean) => void;
+  /** The enter animation ended (at once under reduced motion): focus here, so the keyboard
+   * doesn't resize the WebView mid-slide. Callers prevent `onOpenAutoFocus`. */
+  onOpened?: () => void;
 }) {
   const bottom = side === "bottom";
   // The drawer closes dragged left, the same rule mirrored on x.
@@ -123,8 +128,10 @@ function SheetContent({
     onMove?.(on);
   };
   // Only the panel's own enter/exit keyframes, not the animations inside it.
-  const onPanelAnimation = (on: boolean) => (event: React.AnimationEvent) => {
-    if (event.target === event.currentTarget) moving(on);
+  const onPanelAnimation = (on: boolean) => (event: React.AnimationEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
+    moving(on);
+    if (!on && event.currentTarget.dataset.state === "open") onOpened?.();
   };
 
   return (
@@ -132,6 +139,10 @@ function SheetContent({
       <SheetOverlay opacity={scrim} className={exit} />
       <SheetPrimitive.Content
         asChild
+        onOpenAutoFocus={(event) => {
+          onOpenAutoFocus?.(event);
+          if (reduce) onOpened?.();
+        }}
         // Depois que a folha saiu de vez: zera o deslocamento que o arrasto deixou, pra próxima abrir no lugar.
         onCloseAutoFocus={(event) => {
           shift.jump(0);
@@ -143,6 +154,8 @@ function SheetContent({
         <motion.div
           ref={panel}
           data-slot="sheet-content"
+          // Solid from the first frame: `animationstart` reaches JS after the slide has begun.
+          data-moving={reduce ? undefined : ""}
           // motion owns `onAnimationStart` (its own animations); the capture phase is the DOM event.
           onAnimationStartCapture={onPanelAnimation(true)}
           onAnimationEnd={onPanelAnimation(false)}
@@ -151,7 +164,8 @@ function SheetContent({
           drag={bottom ? "y" : left && "x"}
           dragControls={controls}
           dragListener={false}
-          dragDirectionLock
+          // The lock held the bottom sheet still for its first 10px; the drawer keeps it against pan-y.
+          dragDirectionLock={left}
           dragMomentum={false}
           dragConstraints={left ? { right: 0 } : { top: 0 }}
           dragElastic={RESISTANCE}
@@ -176,19 +190,19 @@ function SheetContent({
               );
           }}
           className={cn(
-            "glass text-ink fixed z-overlay flex flex-col data-[state=open]:animate-in motion-reduce:animate-none! data-[state=open]:duration-slow data-[state=open]:ease-out data-[state=closed]:animate-out data-[state=closed]:duration-base",
+            "glass text-ink fixed z-overlay flex flex-col motion-reduce:animate-none! data-[state=open]:duration-slow data-[state=open]:ease-out data-[state=closed]:duration-base",
             exit,
             side === "right" &&
-              "data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-right-full inset-y-0 right-0 h-full w-3/4 rounded-l-sheet sm:max-w-sm",
+              "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-right-full inset-y-0 right-0 h-full w-3/4 rounded-l-sheet sm:max-w-sm",
             side === "left" &&
-              "data-[state=closed]:slide-out-to-left-full data-[state=open]:slide-in-from-left-full inset-y-0 left-0 h-full w-76 max-w-5/6 touch-pan-y transition-none rounded-r-sheet px-3 pt-safe pb-safe",
+              "sheet-slide-left inset-y-0 left-0 h-full w-76 max-w-5/6 touch-pan-y transition-none rounded-r-sheet px-3 pt-safe pb-safe",
             side === "top" &&
-              "data-[state=closed]:slide-out-to-top-full data-[state=open]:slide-in-from-top-full inset-x-0 top-0 h-auto rounded-b-sheet",
+              "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-top-full data-[state=open]:slide-in-from-top-full inset-x-0 top-0 h-auto rounded-b-sheet",
             // pan-x: o que o motion poria sozinho com `drag="y"` (o `dragListener={false}` tira).
             // transition-none: o `duration-*` também é transition-duration, e com o `all` padrão o
             // painel seguiria o dedo atrasado 300ms.
             side === "bottom" &&
-              "data-[state=closed]:slide-out-to-bottom-full data-[state=open]:slide-in-from-bottom-full inset-x-0 bottom-0 h-auto touch-pan-x transition-none rounded-t-sheet px-4 pb-safe",
+              "sheet-slide-bottom inset-x-0 bottom-0 h-auto touch-pan-x transition-none rounded-t-sheet px-4 pb-safe",
             className,
           )}
         >

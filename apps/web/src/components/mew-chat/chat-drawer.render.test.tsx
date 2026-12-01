@@ -1,12 +1,20 @@
 /** @vitest-environment jsdom */
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { forwardRef, useImperativeHandle, useRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ChatDrawer, ChatLog } from "./chat-drawer";
+import { INPUT_ID } from "./chat-input";
 import type { Message } from "./thread";
 
 vi.mock("@/components/mew/mew", () => ({
-  Mew: ({ paused }: { paused?: boolean }) => <i data-testid="mew" data-paused={String(paused)} />,
+  Mew: forwardRef<{ pause(on: boolean): void }>(function Mew(_, ref) {
+    const el = useRef<HTMLElement>(null);
+    useImperativeHandle(ref, () => ({
+      pause: (on) => el.current?.setAttribute("data-paused", String(on)),
+    }));
+    return <i ref={el} data-testid="mew" data-paused="false" />;
+  }),
 }));
 
 const noop = () => {};
@@ -57,25 +65,68 @@ describe("<ChatLog>", () => {
   });
 });
 
+describe("<ChatLog> on a long thread", () => {
+  const thread: Message[] = Array.from({ length: 30 }, (_, i) => ({
+    id: String(i),
+    from: "me",
+    text: `m${i}`,
+  }));
+
+  it("mounts only the newest messages, and the older ones once scrolled near the top", () => {
+    render(<ChatLog messages={thread} {...base} />);
+    expect(screen.queryByText("m17")).toBeNull();
+    expect(screen.getByText("m18")).toBeInTheDocument();
+    expect(screen.getByText("m29")).toBeInTheDocument();
+
+    const log = screen.getByRole("log");
+    Object.defineProperties(log, {
+      clientHeight: { value: 400 },
+      scrollTop: { value: 100, writable: true },
+    });
+    fireEvent.scroll(log);
+    expect(screen.getByText("m0")).toBeInTheDocument();
+  });
+
+  it("renders a reply that was already there as plain text, with no per-word spans", () => {
+    const reply: Message = {
+      id: "r",
+      from: "mew",
+      text: "Tudo certo hoje",
+      typing: false,
+      blocks: [],
+    };
+    render(<ChatLog messages={[reply]} {...base} />);
+    const text = screen.getByText("Tudo certo hoje");
+    expect(text.tagName).toBe("P");
+    expect(text.querySelector("span")).toBeNull();
+  });
+});
+
 describe("<ChatDrawer>", () => {
-  it("pauses the header Mew while the panel moves", () => {
+  it("is a solid panel that pauses the header Mew while it moves, then focuses the input", () => {
     render(
-      <ChatDrawer
-        open
-        onOpenChange={noop}
-        busy={false}
-        credits={null}
-        messages={messages}
-        {...base}
-      />,
+      <>
+        <input id={INPUT_ID} aria-label="mew" />
+        <ChatDrawer
+          open
+          onOpenChange={noop}
+          busy={false}
+          credits={null}
+          messages={messages}
+          {...base}
+        />
+      </>,
     );
     const mew = screen.getByTestId("mew");
     expect(mew).toHaveAttribute("data-paused", "false");
     // jsdom has no AnimationEvent, so React listens to the webkit-prefixed names.
     const panel = screen.getByRole("dialog");
+    expect(panel).toHaveAttribute("data-solid");
     act(() => void panel.dispatchEvent(new Event("webkitAnimationStart", { bubbles: true })));
     expect(mew).toHaveAttribute("data-paused", "true");
+    expect(screen.getByLabelText("mew")).not.toHaveFocus();
     act(() => void panel.dispatchEvent(new Event("webkitAnimationEnd", { bubbles: true })));
     expect(mew).toHaveAttribute("data-paused", "false");
+    expect(screen.getByLabelText("mew")).toHaveFocus();
   });
 });

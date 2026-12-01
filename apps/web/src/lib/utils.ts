@@ -4,7 +4,7 @@ import { extendTailwindMerge } from "tailwind-merge";
 // The custom sizes, radii, shadows and curves of `global.css`: unregistered, twMerge reads
 // `text-subhead` as a color and drops it next to `text-ink-secondary`, and `shadow-raised` as a
 // shadow color next to `shadow-ink`.
-const twMerge = extendTailwindMerge({
+const twMerge = extendTailwindMerge<"sheet-slide">({
   extend: {
     theme: {
       text: ["title-1", "title-3", "body", "subhead", "footnote"],
@@ -30,6 +30,7 @@ const twMerge = extendTailwindMerge({
       top: [{ top: ["safe"] }],
       px: [{ px: ["gutter"] }],
       pr: [{ pr: ["gutter"] }],
+      "sheet-slide": [{ "sheet-slide": ["bottom", "left"] }],
     },
   },
 });

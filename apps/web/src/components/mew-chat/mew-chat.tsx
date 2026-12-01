@@ -106,12 +106,13 @@ export function MewChat({
     if (!busy && userId) saveChat(userId, messages);
   }, [busy, messages, userId]);
 
+  // On mount, not on open: its answer re-rendered the whole thread mid-slide.
   useEffect(() => {
-    if (!open || consent !== undefined) return;
+    if (consent !== undefined) return;
     void getSettings().then(({ settings }) => {
       if (settings) setConsent(settings.mewConsent);
     });
-  }, [open, consent]);
+  }, [consent]);
 
   const send = (text: string, image?: Photo) => {
     const id = newId();

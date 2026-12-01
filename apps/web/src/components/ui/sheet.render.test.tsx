@@ -4,6 +4,13 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 
+const motionPref = vi.hoisted(() => ({ reduce: false }));
+// motion reads the OS setting once per module; the flag stands in for it.
+vi.mock("motion/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("motion/react")>()),
+  useReducedMotion: () => motionPref.reduce,
+}));
+
 import { Sheet, SheetContent, SheetTitle, canDragSheet, shouldCloseSheet } from "./sheet";
 import { copy } from "@/components/kit/copy";
 
@@ -99,11 +106,17 @@ describe("<SheetContent side='bottom'>", () => {
     }
   });
 
-  it("marks the panel as moving during its own enter animation only", () => {
+  it("mounts solid, rests after its own enter animation, then reports it opened", () => {
     const onMove = vi.fn();
+    const onOpened = vi.fn();
     render(
       <Sheet open>
-        <SheetContent side="bottom" aria-describedby={undefined} onMove={onMove}>
+        <SheetContent
+          side="bottom"
+          aria-describedby={undefined}
+          onMove={onMove}
+          onOpened={onOpened}
+        >
           <SheetTitle>Dentista</SheetTitle>
         </SheetContent>
       </Sheet>,
@@ -111,16 +124,37 @@ describe("<SheetContent side='bottom'>", () => {
     // jsdom has no AnimationEvent, so React listens to the webkit-prefixed names.
     const fire = (el: Element, type: string) => fireEvent(el, new Event(type, { bubbles: true }));
     const panel = screen.getByRole("dialog");
-    fire(screen.getByRole("heading", { name: "Dentista" }), "webkitAnimationStart");
-    expect(panel).not.toHaveAttribute("data-moving");
+    expect(panel).toHaveAttribute("data-moving");
+
+    fire(screen.getByRole("heading", { name: "Dentista" }), "webkitAnimationEnd");
+    expect(panel).toHaveAttribute("data-moving");
+    expect(onOpened).not.toHaveBeenCalled();
 
     fire(panel, "webkitAnimationStart");
-    expect(panel).toHaveAttribute("data-moving");
     expect(onMove).toHaveBeenLastCalledWith(true);
 
     fire(panel, "webkitAnimationEnd");
     expect(panel).not.toHaveAttribute("data-moving");
     expect(onMove).toHaveBeenLastCalledWith(false);
+    expect(onOpened).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports it opened at once under reduced motion, with no animation to wait for", () => {
+    motionPref.reduce = true;
+    const onOpened = vi.fn();
+    try {
+      render(
+        <Sheet open>
+          <SheetContent side="bottom" aria-describedby={undefined} onOpened={onOpened}>
+            <SheetTitle>Dentista</SheetTitle>
+          </SheetContent>
+        </Sheet>,
+      );
+      expect(screen.getByRole("dialog")).not.toHaveAttribute("data-moving");
+      expect(onOpened).toHaveBeenCalledTimes(1);
+    } finally {
+      motionPref.reduce = false;
+    }
   });
 
   it("nem o X (o fechar escondido do arrasto não aparece pra ninguém)", async () => {

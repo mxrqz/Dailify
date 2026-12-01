@@ -31,6 +31,7 @@ describe("cn", () => {
     ["shadow-raised", "shadow-elevation-1"],
     ["z-overlay", "z-bar"],
     ["z-50", "z-float"],
+    ["sheet-slide-bottom", "sheet-slide-left"],
   ])("lets %s be replaced by %s from the same group", (base, override) => {
     expect(cn(base, override)).toBe(override);
   });

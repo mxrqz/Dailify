@@ -160,11 +160,13 @@ export function DaySection({ day }: { day: Date }): JSX.Element {
           >
             {/* No `initial={false}`: it would block the ul's stagger on mount. */}
             <AnimatePresence>
-              {rows.map((row) =>
+              {rows.map((row, i) =>
                 "task" in row ? (
                   <motion.li
                     key={row.task.id}
                     layout="position"
+                    // Measure only when the slot changes, not on every context commit (a sheet closing).
+                    layoutDependency={i}
                     variants={rowVariants}
                     custom={isSaving(row.task)}
                     // Just created: a subtle entry at its slot instead of the day's stagger.
@@ -180,7 +182,7 @@ export function DaySection({ day }: { day: Date }): JSX.Element {
                     />
                   </motion.li>
                 ) : (
-                  <motion.li key="now" layout="position" transition={settle}>
+                  <motion.li key="now" layout="position" layoutDependency={i} transition={settle}>
                     <NowLine time={clockAt(now, hour12)} />
                   </motion.li>
                 ),

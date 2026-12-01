@@ -5,7 +5,7 @@ import type { Task } from "@dailify/shared";
 
 import { copy } from "@/components/dashboard/copy";
 import { Chip } from "@/components/kit/chip";
-import { Mew } from "@/components/mew/mew";
+import { Mew, type MewHandle } from "@/components/mew/mew";
 import { MewStatic } from "@/components/mew/mew-static";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +26,8 @@ import type { ChatAction, Message } from "./thread";
 
 const CHIP_DELAY = 0.1;
 const CHIP_STAGGER = 0.05;
+// The drawer opens on the newest messages only; the rest mount once scrolled near the top.
+const TAIL = 12;
 
 type LogProps = {
   messages: Message[];
@@ -54,18 +56,18 @@ export function ChatDrawer({
   ...props
 }: Props & { open: boolean; onOpenChange: (open: boolean) => void }) {
   // The header Mew holds still while the panel moves: each drawn frame would repaint the panel.
-  const [moving, setMoving] = useState(false);
+  const mew = useRef<MewHandle>(null);
   return (
     <Sheet open={open} onOpenChange={onOpenChange} modal={false}>
       <SheetContent
         side="bottom"
-        onMove={setMoving}
+        onMove={(on) => mew.current?.pause(on)}
+        // Solid at rest too: the Mew's frames re-blurred the near-full-screen panel behind them.
+        data-solid=""
         showCloseButton={false}
         aria-describedby={undefined}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          document.getElementById(INPUT_ID)?.focus();
-        }}
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onOpened={() => document.getElementById(INPUT_ID)?.focus()}
         // Typing in the dock, or the credits tray rising over the chat, is not leaving it.
         onInteractOutside={(event) => {
           if (
@@ -96,7 +98,7 @@ export function ChatDrawer({
             </DropdownMenuContent>
           </DropdownMenu>
           <div className="flex flex-col items-center">
-            <Mew mood={moodOf(props.messages.at(-1), busy)} paused={moving} className="w-14" />
+            <Mew ref={mew} mood={moodOf(props.messages.at(-1), busy)} className="w-14" />
             <SheetTitle className="sr-only">{t.title}</SheetTitle>
             <p aria-live="polite" className="sr-only">
               {busy ? t.thinking : ""}
@@ -119,8 +121,8 @@ export function ChatDrawer({
 
 /**
  * The thread (messages, empty state, consent card). Mobile, it scrolls under the dock; `panel`
- * (desktop), it fills the side panel's body above the footer input. Memoized: the drawer's
- * `moving` toggle at a gesture's start must not re-render the whole thread.
+ * (desktop), it fills the side panel's body above the footer input. Memoized: a drawer re-render
+ * must not re-render the whole thread.
  */
 export const ChatLog = memo(function ChatLog({
   messages,
@@ -138,6 +140,10 @@ export const ChatLog = memo(function ChatLog({
   const pinned = useRef(true);
   // What was already there when the chat opened shows up as is; only new messages and blocks enter.
   const [initial] = useState(() => new Set(messages.map((m) => m.id)));
+  const [from, setFrom] = useState(() => (panel ? 0 : Math.max(0, messages.length - TAIL)));
+  // A clear empties the thread, so what arrives after it starts at 0.
+  const start = Math.min(from, Math.max(0, messages.length - TAIL));
+  const grew = useRef(0);
 
   // The only writer of scrollTop: glued to the newest message while it grows (rows opening, morphs)
   // or the log itself shrinks (the keyboard opening), unless scrolled up. Instant, so it never
@@ -146,11 +152,19 @@ export const ChatLog = memo(function ChatLog({
     const el = log.current;
     const inner = list.current;
     if (!el || !inner) return;
+    // Within half a screen of the top (or a tail too short to scroll): mount the older messages.
+    const older = () => {
+      if (el.scrollTop >= el.clientHeight / 2) return;
+      grew.current = el.scrollHeight;
+      setFrom(0);
+    };
     const onScroll = () => {
       pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+      older();
     };
     const observer = new ResizeObserver(() => {
       if (pinned.current) el.scrollTop = el.scrollHeight;
+      older();
     });
     observer.observe(inner);
     observer.observe(el);
@@ -160,6 +174,14 @@ export const ChatLog = memo(function ChatLog({
       el.removeEventListener("scroll", onScroll);
     };
   }, []);
+
+  // Older messages mounted above: keep the ones on screen where they were.
+  useLayoutEffect(() => {
+    const el = log.current;
+    if (!el || !grew.current) return;
+    el.scrollTop += el.scrollHeight - grew.current;
+    grew.current = 0;
+  }, [from]);
 
   // A new message re-pins; the observer above scrolls as its row opens.
   useLayoutEffect(() => {
@@ -184,7 +206,7 @@ export const ChatLog = memo(function ChatLog({
         {messages.length === 0 && consent !== false && (
           <Empty onPick={onSend} onPhoto={onPhoto} onCompose={onCompose} />
         )}
-        {messages.map((m) => {
+        {messages.slice(start).map((m) => {
           const fresh = !initial.has(m.id);
           return (
             <Reveal key={m.id} enter={fresh} className="py-1.5">
