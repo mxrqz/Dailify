@@ -33,7 +33,9 @@ export function TransitionRoutes({ children }: { children: ReactNode }): JSX.Ele
       // snapshot and ghost over its own exit: swap under it instead.
       document.querySelector('[data-slot="sheet-content"]')
     )
-      return setShown(next);
+      // Still a transition: the next page renders off the drawer's close, and a lazy one keeps the
+      // old screen instead of suspending to the root's empty fallback.
+      return startTransition(() => setShown(next));
     const transition = document.startViewTransition(
       () =>
         new Promise<void>((resolve) => {
