@@ -43,6 +43,22 @@ describe("<TransitionRoutes>", () => {
     expect(await screen.findByText("page b")).toBeInTheDocument();
   });
 
+  it("swaps at once while a sheet is on screen, so the drawer's exit isn't snapshotted", async () => {
+    const start = vi.fn();
+    Object.defineProperty(document, "startViewTransition", { value: start, configurable: true });
+    const sheet = document.createElement("div");
+    sheet.dataset.slot = "sheet-content";
+    document.body.append(sheet);
+    try {
+      mount();
+      await act(async () => go("/b"));
+      expect(start).not.toHaveBeenCalled();
+      expect(screen.getByText("page b")).toBeInTheDocument();
+    } finally {
+      sheet.remove();
+    }
+  });
+
   it("swaps at once without the API", async () => {
     mount();
     await act(async () => go("/b"));

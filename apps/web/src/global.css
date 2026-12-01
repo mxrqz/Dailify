@@ -414,6 +414,10 @@
 /* Lista de conversa: as mensagens mais velhas somem num fade de 48px no topo. */
 @utility fade-top {
   mask-image: linear-gradient(transparent, black --spacing(12));
+  /* A mask is one more render surface per frame while the sheet around it moves. */
+  [data-moving] & {
+    mask-image: none;
+  }
 }
 
 /* Texto da Mew: nunca menos que duas linhas, então a bolha não muda de altura entre 1 e 2 linhas. */
@@ -602,6 +606,14 @@
     opacity: 0.035;
   }
 
+  /* Moving (sheet.tsx sets it during a drag or its enter/exit): no blur, near-opaque instead. A
+     blurred panel in motion re-filters everything behind it every frame. */
+  &[data-moving] {
+    --glass: var(--glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     background: var(--glass-solid);
   }
@@ -642,14 +654,15 @@
     mask: linear-gradient(90deg, transparent 8%, black 35%, black 65%, transparent 92%);
   }
 
-  /* Com o chat da Mew aberto atrás: só o blur. A refração refazia o displacement a cada rolagem. */
+  /* Over the Mew chat, the chat's glass is the material behind the pill: a veil blur there was
+     re-filtered on every frame the drawer scrolled or moved under it. */
   &[data-chat]::before {
-    backdrop-filter: blur(6px) saturate(1.2);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   @media (prefers-reduced-transparency: reduce) {
-    &::before,
-    &[data-chat]::before {
+    &::before {
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
     }

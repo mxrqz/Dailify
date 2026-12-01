@@ -148,7 +148,10 @@ function createMew(svg: SVGSVGElement, live: { current: Live }) {
   let ant: { until: number; dir: number } | null = null;
   let ptr: { x: number; y: number; t: number } | null = null;
   const timers = new Set<number>();
-  const onPtr = (e: PointerEvent) => (ptr = { x: e.clientX, y: e.clientY, t: performance.now() });
+  // Mouse and pen only: a finger dragging a sheet or scrolling isn't something to look at.
+  const onPtr = (e: PointerEvent) => {
+    if (e.pointerType !== "touch") ptr = { x: e.clientX, y: e.clientY, t: performance.now() };
+  };
 
   // com `enter` ela nasce escondida (antes da pintura) e só aparece no pulinho, já na tela
   if (entering && hopEl) hopEl.style.opacity = "0";

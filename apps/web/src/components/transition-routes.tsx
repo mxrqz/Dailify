@@ -25,7 +25,14 @@ export function TransitionRoutes({ children }: { children: ReactNode }): JSX.Ele
 
   const go = useEffectEvent((next: Location) => {
     if (next === shown) return;
-    if (next.pathname === shown.pathname || reduce || !("startViewTransition" in document))
+    if (
+      next.pathname === shown.pathname ||
+      reduce ||
+      !("startViewTransition" in document) ||
+      // A sheet still on screen (the nav drawer closing on a link tap) would freeze in the
+      // snapshot and ghost over its own exit: swap under it instead.
+      document.querySelector('[data-slot="sheet-content"]')
+    )
       return setShown(next);
     const transition = document.startViewTransition(
       () =>

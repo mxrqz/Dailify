@@ -26,8 +26,6 @@ export function Refraction({
 }): JSX.Element {
   useEffect(() => {
     if (!navigator.userAgentData?.brands.some((b) => b.brand === "Chromium")) return;
-    // Phones refilter the backdrop every frame (the dock's Mew animates): ~2.5x frame time on Android.
-    if (!matchMedia("(pointer: fine)").matches) return;
     document.documentElement.classList.add("refract");
     return () => document.documentElement.classList.remove("refract");
   }, []);
