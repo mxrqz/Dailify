@@ -1,0 +1,20 @@
+User-agent: *
+Allow: /
+# The app and its sign-in, hand-off and OAuth pages: behind a login or single-use.
+Disallow: /dashboard
+Disallow: /profile
+Disallow: /settings
+Disallow: /security
+Disallow: /billing
+Disallow: /integrations
+Disallow: /login
+Disallow: /signup
+Disallow: /verify
+Disallow: /two-factor
+Disallow: /reset-password
+Disallow: /auth/
+Disallow: /app/
+Disallow: /oauth/
+Disallow: /api/
+
+Sitemap: https://mewki.mxrqz.com/sitemap.xml

@@ -4,6 +4,9 @@
   "compatibility_date": "2026-08-03",
   "assets": {
     "directory": "./dist",
+    // The prerendered download/index.html answers /download itself; the default
+    // (auto-trailing-slash) would 307 it to /download/, off the canonical URL.
+    "html_handling": "drop-trailing-slash",
     "not_found_handling": "single-page-application"
   }
 }

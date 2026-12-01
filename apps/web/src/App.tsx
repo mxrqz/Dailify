@@ -19,6 +19,7 @@ import { isTauri } from "@/lib/platform";
 
 // Só o dashboard (start_url do PWA) vai no bundle de entrada; o resto baixa quando a rota abre.
 const LandingPage = lazy(() => import("@/pages/landingPage"));
+const DownloadPage = lazy(() => import("@/pages/download"));
 const Login = lazy(() => import("@/pages/login"));
 const SignUp = lazy(() => import("@/pages/signup"));
 const Verify = lazy(() => import("@/pages/verify"));
@@ -56,6 +57,8 @@ export default function App() {
                         path="/"
                         element={isTauri() ? <Navigate to="/dashboard" replace /> : <LandingPage />}
                       />
+
+                      <Route path="/download" element={<DownloadPage />} />
 
                       {/* Tudo que é "o app" divide a mesma top bar (components/app-layout.tsx). */}
                       <Route element={<AppLayout />}>

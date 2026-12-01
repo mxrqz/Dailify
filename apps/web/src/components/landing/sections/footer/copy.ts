@@ -6,6 +6,7 @@ export const copy = {
     features: "Recursos",
     pricing: "Preços",
     faq: "Perguntas frequentes",
+    download: "Baixar o app",
   },
   legal: { title: "Legal", terms: "Termos de uso", privacy: "Privacidade" },
   contact: "Contato",

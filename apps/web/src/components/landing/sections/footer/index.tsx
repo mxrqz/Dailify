@@ -28,15 +28,19 @@ export function Footer() {
           >
             <div className="flex flex-col gap-0.5">
               <h2 className={heading}>{copy.product.title}</h2>
-              <a href="#features" className={link}>
+              {/* "/#…", not "#…": the footer also closes /download. */}
+              <a href="/#features" className={link}>
                 {copy.product.features}
               </a>
-              <a href="#pricing" className={link}>
+              <a href="/#pricing" className={link}>
                 {copy.product.pricing}
               </a>
-              <a href="#faq" className={link}>
+              <a href="/#faq" className={link}>
                 {copy.product.faq}
               </a>
+              <Link to="/download" className={link}>
+                {copy.product.download}
+              </Link>
             </div>
             <div className="flex flex-col gap-0.5">
               <h2 className={heading}>{copy.legal.title}</h2>

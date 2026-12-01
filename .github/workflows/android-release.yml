@@ -87,6 +87,8 @@ jobs:
           mkdir dist-android
           find apps/web/src-tauri/gen/android/app/build/outputs -name "*release*.apk" -exec cp {} "dist-android/mewki-$NAME.apk" \;
           find apps/web/src-tauri/gen/android/app/build/outputs -name "*release*.aab" -exec cp {} "dist-android/mewki-$NAME.aab" \;
+          # Fixed name for /download: releases/latest/download/mewki.apk always gets the newest.
+          cp "dist-android/mewki-$NAME.apk" dist-android/mewki.apk
           ls -l dist-android
 
       - uses: softprops/action-gh-release@v3
