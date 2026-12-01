@@ -24,6 +24,8 @@ export type MewBehaviors = {
 
 export type MewHandle = {
   hop(): void;
+  /** Like `paused`, without a re-render of whoever holds the Mew. */
+  pause(on: boolean): void;
 };
 
 export type MewProps = {
@@ -494,6 +496,9 @@ export const Mew = forwardRef<MewHandle, MewProps>(function Mew(
   const ctl = useRef<ReturnType<typeof createMew> | null>(null);
   // a pose do primeiro render; depois os atributos são do controlador (re-render não os pisa)
   const [pose] = useState(() => restPose(mood, happy));
+  // `pause()` state: may the loop run, and is it held.
+  const runs = useRef(false);
+  const held = useRef(false);
 
   useEffect(() => {
     live.current = {
@@ -518,8 +523,12 @@ export const Mew = forwardRef<MewHandle, MewProps>(function Mew(
   useEffect(() => {
     const c = ctl.current;
     if (!c || !inView || reduce || paused) return;
-    c.start();
-    return () => c.stop();
+    runs.current = true;
+    if (!held.current) c.start();
+    return () => {
+      runs.current = false;
+      c.stop();
+    };
   }, [inView, reduce, paused]);
 
   useEffect(() => ctl.current?.setHappy(happy), [happy]);
@@ -529,6 +538,11 @@ export const Mew = forwardRef<MewHandle, MewProps>(function Mew(
     ref,
     () => ({
       hop: () => ctl.current?.hop(),
+      pause: (on) => {
+        held.current = on;
+        if (on) ctl.current?.stop();
+        else if (runs.current) ctl.current?.start();
+      },
     }),
     [],
   );

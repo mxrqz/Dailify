@@ -88,16 +88,19 @@ export function Reply({
           <Dots />
         ) : (
           <>
-            {/* Every word is in the DOM at once, so the box morphs to its final size. */}
+            {/* Every word is in the DOM at once, so the box morphs to its final size. A reply
+                already there when the chat opened is plain text: one span per word cost the open. */}
             <p className="min-h-2lh text-subhead">
-              {words.map((word, i) => (
-                <Fragment key={i}>
-                  {i > 0 && " "}
-                  <span className={cn("inline-block", fresh && "word-in")} style={cssVar("--i", i)}>
-                    {word}
-                  </span>
-                </Fragment>
-              ))}
+              {fresh
+                ? words.map((word, i) => (
+                    <Fragment key={i}>
+                      {i > 0 && " "}
+                      <span className="inline-block word-in" style={cssVar("--i", i)}>
+                        {word}
+                      </span>
+                    </Fragment>
+                  ))
+                : message.text}
             </p>
             {message.blocks.map((block, i) => (
               <Reveal
