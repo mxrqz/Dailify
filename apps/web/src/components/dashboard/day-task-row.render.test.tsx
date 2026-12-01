@@ -18,7 +18,7 @@ vi.mock("@/components/edit-task", () => ({
   EditTaskContent: ({ open }: { open: boolean }) => (open ? <div>folha aberta</div> : null),
 }));
 
-import { DayTaskRow, durationText } from "./day-task-row";
+import { DayTaskRow } from "./day-task-row";
 import { copy } from "./copy";
 import { useTaskActions } from "@/hooks/useTaskActions";
 import { closePanel, usePanel } from "@/hooks/usePanel";
@@ -140,9 +140,5 @@ describe("DayTaskRow", () => {
     );
     expect(screen.getByText(fill(copy.day.spanDay, { k: 2, n: 3 }))).toBeInTheDocument();
     expect(screen.queryByText("00:00")).toBeNull();
-  });
-
-  it("duração: minutos, horas e horas com minutos", () => {
-    expect([15, 60, 90, 125].map(durationText)).toEqual(["15 min", "1h", "1h30", "2h05"]);
   });
 });

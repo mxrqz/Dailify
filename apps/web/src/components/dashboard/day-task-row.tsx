@@ -26,6 +26,7 @@ import {
 import { useDailify } from "@/components/dailifyContext";
 import { clockAt } from "@/functions/date-label";
 import { fill, getCompletionDate } from "@/functions/functions";
+import { durationText } from "@/functions/reminder-label";
 import { repeatLabel } from "@/functions/repeat-label";
 import { spanOf } from "@/functions/span";
 import { reminderBefore } from "@/functions/task-options";
@@ -35,16 +36,6 @@ import { openPanel, usePanel } from "@/hooks/usePanel";
 import { useTaskActions } from "@/hooks/useTaskActions";
 import type { Task } from "@dailify/shared";
 import { appTimeZone, zoned } from "@/functions/zone";
-
-/** 15 → "15 min", 60 → "1h", 90 → "1h30": a duração embaixo do horário. */
-export function durationText(minutes: number): string {
-  if (minutes < 60) return fill(copy.day.minutes, { n: minutes });
-  const m = minutes % 60;
-  return fill(copy.day.hours, {
-    h: Math.floor(minutes / 60),
-    m: m ? String(m).padStart(2, "0") : "",
-  });
-}
 
 /** A linha do agora entre as tarefas de hoje: hora em `brand-text`, fio com a bolinha. */
 export function NowLine({ time }: { time: string }): JSX.Element {

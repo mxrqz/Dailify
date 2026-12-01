@@ -15,6 +15,7 @@ import { CreditsTray } from "@/components/credits-tray";
 import { copy } from "@/components/dashboard/copy";
 import { PanelHost } from "@/components/dashboard/side-panel";
 import { setCreditsTray } from "@/hooks/useCreditsTray";
+import { zonedAt } from "@/functions/zone";
 import { closePanel, openPanel } from "@/hooks/usePanel";
 
 import { copy as t } from "./copy";
@@ -155,6 +156,34 @@ describe("MewChat", () => {
     await waitFor(() => expect(api.setMewAction).toHaveBeenCalledWith("act-1", "undone"));
     expect(api.deleteTask).toHaveBeenCalledWith("srv-1");
     expect(await within(chat).findByText(t.box.undone)).toBeInTheDocument();
+  });
+
+  it("shows each new task's reminder in the create and event boxes", async () => {
+    const date = +zonedAt(2030, 0, 10, 15);
+    const dentist = { ...bread, id: "srv-2", date, alert: date - 25 * 60_000 };
+    const meeting = { ...bread, id: "srv-3", date, alert: date - 10 * 60_000 };
+    api.mewChat.mockResolvedValue({
+      reply: {
+        reply: "Proponho:",
+        intent: "propose",
+        blocks: [
+          { kind: "confirm", id: "c1", action: "create", before: [], after: [dentist] },
+          {
+            kind: "confirm",
+            id: "e1",
+            action: "event",
+            before: [],
+            after: [meeting],
+            targets: [{ provider: "google-calendar" }],
+          },
+        ],
+      } satisfies MewReply,
+    });
+    const { chat } = mount();
+    say("dentista e reunião");
+
+    expect(await within(chat).findByText(/Lembrete 25 min antes/)).toBeInTheDocument();
+    expect(within(chat).getByText(/Lembrete 10 min antes/)).toBeInTheDocument();
   });
 
   it("takes several lines: Shift+Enter breaks one, Enter sends", async () => {
