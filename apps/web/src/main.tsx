@@ -32,6 +32,8 @@ const render = () =>
 // App: o bearer do cofre precisa estar posto antes do primeiro get-session e de qualquer `api.ts`.
 // Link de login que falha chega depois do render, com o Toaster montado.
 if (isTauri()) {
+  // The app opens on "/" but never mounts the landing, so its static copy must go here.
+  document.getElementById("prerender")?.remove();
   initBackButton().catch(console.error);
   initNativeAuth((error) => {
     console.error(error);

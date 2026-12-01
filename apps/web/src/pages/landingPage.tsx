@@ -1,3 +1,6 @@
+import { Helmet } from "react-helmet-async";
+
+import { copy } from "@/components/landing/copy";
 import { BubbleDefs } from "@/components/mew/bubble";
 import { SiteHeader } from "@/components/landing/sections/header";
 import { Hero } from "@/components/landing/sections/hero";
@@ -7,8 +10,10 @@ import { Pricing } from "@/components/landing/sections/pricing";
 import { Faq } from "@/components/landing/sections/faq";
 import { Cta } from "@/components/landing/sections/cta";
 import { Footer } from "@/components/landing/sections/footer";
+import { useDropPrerender } from "@/hooks/useDropPrerender";
 
-export default function LandingPage() {
+/** The page as `scripts/prerender.tsx` renders it. */
+export function LandingView() {
   return (
     <div className="flex w-full flex-col overflow-x-clip bg-canvas text-ink">
       <BubbleDefs />
@@ -27,5 +32,18 @@ export default function LandingPage() {
       </main>
       <Footer />
     </div>
+  );
+}
+
+export default function LandingPage() {
+  useDropPrerender();
+
+  return (
+    <>
+      <Helmet>
+        <title>{copy.home.title}</title>
+      </Helmet>
+      <LandingView />
+    </>
   );
 }
