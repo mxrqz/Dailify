@@ -15,4 +15,13 @@ describe("<SiteHeader>", () => {
     );
     expect(screen.getByRole("link", { name: copy.signIn })).toHaveAttribute("href", "/login");
   });
+
+  it("links the download page", () => {
+    render(
+      <MemoryRouter>
+        <SiteHeader />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: copy.download })).toHaveAttribute("href", "/download");
+  });
 });
