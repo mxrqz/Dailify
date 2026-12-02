@@ -15,8 +15,7 @@ dist-ssr
 !.env.example
 
 # Editor directories and files
-.vscode/*
-!.vscode/extensions.json
+.vscode/
 .idea
 .DS_Store
 *.suo
@@ -38,8 +37,19 @@ dist-ssr
 # Superpowers brainstorm mockups (visual companion)
 .superpowers/
 
-# Worktrees criadas pelo harness (Claude Code)
-.claude/worktrees/
+# Agent instructions, issue tracker and planning notes (local only)
+CLAUDE.md
+RULES.md
+AGENTS.md
+GEMINI.md
+CASE_STUDY.md
+Prompt identidade visual.md
+.beads/
+.claude/
+.cursor/
+.codex/
+/docs/
+/design/
 
 # Old Clerk -> D1 export (personal data, never commit)
 clerk-import*.sql
